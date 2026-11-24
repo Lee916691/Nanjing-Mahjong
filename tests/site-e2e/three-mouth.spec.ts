@@ -15,7 +15,19 @@ for (const selfDraw of [false, true]) {
       apply(room, { type: 'DISCARD_TILE', tileId: 'tong-8-1' });
       advance(room);
     }
-    const contexts = await Promise.all(sessions.map(() => browser.newContext()));
+    const contexts = await Promise.all(
+      sessions.map((_, i) =>
+        browser.newContext(
+          !selfDraw && i === 1
+            ? {
+                hasTouch: true,
+                isMobile: true,
+                viewport: { width: 844, height: 390 },
+              }
+            : {},
+        ),
+      ),
+    );
     try {
       const pages = await Promise.all(
         contexts.map(async (context, i) => {
@@ -51,8 +63,12 @@ for (const selfDraw of [false, true]) {
         actor.getByRole('button', { name: selfDraw ? '自摸胡' : '胡', exact: true }),
       ).toBeVisible();
       await expect(actor.getByRole('button', { name: /^(暗杠|明杠|碰)/ })).toHaveCount(0);
-      if (!selfDraw)
+      if (!selfDraw) {
         await expect(actor.getByRole('button', { name: '过', exact: true })).toBeVisible();
+        await expect(actor.locator('.response-source')).toHaveAttribute('data-seat', '2');
+        await expect(actor.locator('.last-discard-tile')).toBeVisible();
+        await actor.screenshot({ path: info.outputPath('phone-response.png') });
+      }
       await actor.getByRole('button', { name: selfDraw ? '自摸胡' : '胡', exact: true }).click();
       for (const page of pages) {
         await expect(page.getByText('三嘴包子', { exact: false }).first()).toBeVisible();

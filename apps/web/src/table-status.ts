@@ -20,6 +20,8 @@ export function tableStatus(
     };
   }
   if (pending) return { title: '正在提交操作…', hint: '等待服务端确认，请勿重复提交' };
+  if (confirmationUnknown)
+    return { title: '尚未收到操作确认', hint: '请使用“重试操作”确认原请求，暂不能提交新操作' };
   if (room.result) {
     const ready = room.nextHandReady ?? [];
     const waiting = room.players
@@ -33,8 +35,6 @@ export function tableStatus(
         : '本手已结算',
     };
   }
-  if (confirmationUnknown)
-    return { title: '尚未收到操作确认', hint: '请使用“重试操作”确认原请求，暂不能提交新操作' };
   if (room.phase === 'waiting-for-reaction') {
     const window = room.responseWindow;
     const trigger = window ? name(window.actorSeat) : '';

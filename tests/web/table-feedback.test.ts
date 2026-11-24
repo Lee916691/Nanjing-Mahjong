@@ -17,6 +17,7 @@ import {
 import { updateTableHistory } from '../../apps/web/src/table-history';
 import { SoundToggle } from '../../apps/web/src/SoundToggle';
 import { TableNotification } from '../../apps/web/src/TableNotification';
+import { activeTableBroadcasts, collectTableBroadcasts } from '../../apps/web/src/table-broadcasts';
 import { view } from '../../apps/server/src/table';
 import { eventRoom } from '../../apps/server/test/event-fixture';
 
@@ -31,18 +32,18 @@ afterEach(() => {
 
 describe('confirmed event sound and visual mapping', () => {
   it.each([
-    [{ type: 'peng', seat: 1, fromSeat: 0, tile }, 'operation', 'meld'],
-    [{ type: 'ming-gang', seat: 1, fromSeat: 0, tile }, 'operation', 'meld'],
-    [{ type: 'an-gang', seat: 1, tile }, 'operation', 'meld'],
-    [{ type: 'bu-gang', seat: 1, fromSeat: 0, tile }, 'operation', 'meld'],
-    [{ type: 'hu', winnerSeats: [1], fromSeat: null, summary: '自摸胡' }, 'win', 'result'],
-    [{ type: 'hu', winnerSeats: [1], fromSeat: 0, summary: '点炮胡' }, 'win', 'result'],
-    [{ type: 'hu', winnerSeats: [1], fromSeat: 0, summary: '抢补杠胡' }, 'win', 'result'],
-    [{ type: 'hu', winnerSeats: [1, 2, 3], fromSeat: 0, summary: '点炮胡' }, 'win', 'result'],
+    [{ type: 'peng', seat: 1, fromSeat: 0, tile }, 'peng', 'meld'],
+    [{ type: 'ming-gang', seat: 1, fromSeat: 0, tile }, 'gang', 'meld'],
+    [{ type: 'an-gang', seat: 1, tile }, 'gang', 'meld'],
+    [{ type: 'bu-gang', seat: 1, fromSeat: 0, tile }, 'gang', 'meld'],
+    [{ type: 'hu', winnerSeats: [1], fromSeat: null, summary: '自摸胡' }, 'self-draw', 'result'],
+    [{ type: 'hu', winnerSeats: [1], fromSeat: 0, summary: '点炮胡' }, 'hu', 'result'],
+    [{ type: 'hu', winnerSeats: [1], fromSeat: 0, summary: '抢补杠胡' }, 'hu', 'result'],
+    [{ type: 'hu', winnerSeats: [1, 2, 3], fromSeat: 0, summary: '点炮胡' }, 'hu', 'result'],
     [{ type: 'draw', summary: '流局' }, 'draw', 'result'],
     [
       { type: 'hand-settled', result: 'hu', winnerSeats: [1, 2], changes: [], summary: '点炮胡' },
-      'settled',
+      null,
       'result',
     ],
     [{ type: 'special-rule-confirmed', rule: 'flower-kong', seat: 1 }, 'special', null],
@@ -50,14 +51,17 @@ describe('confirmed event sound and visual mapping', () => {
     [{ type: 'special-rule-confirmed', rule: 'follow-discard', seat: 1 }, 'special', null],
     [{ type: 'mouth-locked', seat: 1, fromSeat: 0, mouths: 2 }, 'special', null],
     [{ type: 'mouth-locked', seat: 1, fromSeat: 0, mouths: 3 }, 'special', null],
-    [{ type: 'hand-started', dealer: 0 }, null, null],
+    [{ type: 'hand-started', dealer: 0 }, 'deal', null],
     [{ type: 'tile-drawn', seat: 0 }, null, null],
-    [{ type: 'flower-replaced', seat: 0, flower: tile }, null, null],
+    [{ type: 'flower-replaced', seat: 0, flower: tile }, 'flower', null],
     [{ type: 'score-changed', changes: [], reason: 'flower-kong-created' }, null, null],
   ] as const)('maps only the public fact %j', (fields, sound, kind) => {
     const event = { ...base, ...fields } as TableEvent;
     expect(soundForEvent(event)).toBe(sound);
     expect(visualForEvent(event, roomView())?.kind ?? null).toBe(kind);
+    expect(collectTableBroadcasts([event], roomView(), null).length > 0).toBe(
+      event.type !== 'tile-drawn',
+    );
     if (event.type === 'special-rule-confirmed' || event.type === 'mouth-locked') {
       const room = roomView();
       const cursor = createNotificationCursor();
@@ -84,7 +88,8 @@ describe('confirmed event sound and visual mapping', () => {
       seat: 0,
       tileId: visible.id,
     });
-    expect(soundForEvent(discard)).toBeNull();
+    expect(soundForEvent(discard)).toBe('discard');
+    expect(collectTableBroadcasts([discard], room, null)).toEqual([]);
     room.lastDiscard = { ...visible, id: 'wan-1-2' };
     expect(visualForEvent(discard, room)).toBeNull();
     expect(
@@ -100,6 +105,58 @@ describe('confirmed event sound and visual mapping', () => {
         ),
       ),
     ).not.toContain('sentinel');
+  });
+
+  it('pairs a confirmed rule with its authoritative amounts and labels unpaired movements', () => {
+    const room = roomView();
+    const changes = [0, 1, 2, 3].map((seat) => ({ seat, delta: seat === 1 ? 30 : -10 }));
+    const score: TableEvent = {
+      ...base,
+      id: 3,
+      sequence: 3,
+      type: 'score-changed',
+      reason: 'four-winds-gathered',
+      changes,
+    };
+    const awarded = {
+      ...base,
+      id: 2,
+      sequence: 2,
+      type: 'special-rule-confirmed',
+      rule: 'four-winds-gathered',
+      seat: 1,
+    } as const;
+    const first = collectTableBroadcasts([score], room, null);
+    expect(first).toMatchObject([{ text: '四风归齐', changes }]);
+    expect(collectTableBroadcasts([awarded, score], room, null)).toMatchObject([
+      { id: '2', text: '四风归齐', seat: 1, changes },
+    ]);
+    const redirected = [
+      { seat: 0, delta: 30 },
+      { seat: 3, delta: -30 },
+    ];
+    const next = collectTableBroadcasts([awarded, { ...score, changes: redirected }], room, null);
+    expect(next).toMatchObject([
+      { text: '四风归齐', seat: 1 },
+      { text: '四风归齐', changes: redirected },
+    ]);
+    expect(next[1]?.seat).toBeUndefined();
+    expect(activeTableBroadcasts([...next, ...first]).map(({ id }) => id)).toEqual(['2', '3']);
+  });
+
+  it('announces only new publicly confirmed states', () => {
+    const room = roomView();
+    const previous = structuredClone(room);
+    room.paused = true;
+    room.players[1]!.diHu = true;
+    room.responseWindow = { source: 'bu-gang', actorSeat: 2 };
+    expect(collectTableBroadcasts([], room, null)).toEqual([]);
+    expect(collectTableBroadcasts([], room, room)).toEqual([]);
+    expect(collectTableBroadcasts([], room, previous)).toMatchObject([
+      { text: '牌局暂停' },
+      { text: '等待抢补杠响应', seat: 2 },
+      { text: '报地胡', seat: 1 },
+    ]);
   });
 
   it('baselines, orders, deduplicates IDs and keeps notice/history consumption independent', () => {
@@ -172,26 +229,26 @@ describe('native audio queue failure and mute isolation', () => {
     audio.activate();
     expect(played).toEqual([]);
     audio.enqueue([peng]);
-    expect(played).toEqual(['operation']);
+    expect(played).toEqual(['peng']);
     audio.clear();
   });
   it('plays in order and mute cancels active and pending sounds without replay', () => {
     const { audio, media, played } = audioFixture();
     audio.activate();
     audio.enqueue([peng, { ...base, type: 'draw', summary: '流局' }]);
-    expect(played).toEqual(['operation']);
+    expect(played).toEqual(['peng']);
     audio.setMuted(true);
     expect(media[0]!.pause).toHaveBeenCalled();
     audio.enqueue([peng]);
     audio.setMuted(false);
-    expect(played).toEqual(['operation']);
+    expect(played).toEqual(['peng']);
     audio.enqueue([
       { ...base, type: 'hu', winnerSeats: [1], fromSeat: 0, summary: '点炮胡' },
       peng,
     ]);
-    expect(played).toEqual(['operation', 'win']);
+    expect(played).toEqual(['peng', 'hu']);
     media[1]!.onended?.(new Event('ended'));
-    expect(played).toEqual(['operation', 'win', 'operation']);
+    expect(played).toEqual(['peng', 'hu', 'peng']);
     audio.clear();
   });
   it('drops background events and clears the queue instead of playing on return', () => {
@@ -233,7 +290,7 @@ describe('native audio queue failure and mute isolation', () => {
         expect(() => unsupported.enqueue([peng, peng])).not.toThrow();
         expect(factory).toHaveBeenCalledTimes(2);
         unsupported.clear();
-      } else expect(played).toEqual(['operation', 'operation']);
+      } else expect(played).toEqual(['peng', 'peng']);
     }
     audio.clear();
   });

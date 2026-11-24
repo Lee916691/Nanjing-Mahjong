@@ -87,10 +87,10 @@ export function createNotificationCursor() {
   return { roomId: null as string | null, sequence: 0, seenIds: new Set<number>() };
 }
 
-export function collectTableNotices(
+export function collectTableEvents(
   cursor: ReturnType<typeof createNotificationCursor>,
   room: RoomView,
-): TableNotice[] {
+): TableEvent[] {
   const events = [...room.tableEvents].sort((a, b) => a.sequence - b.sequence);
   if (cursor.roomId !== room.id) {
     cursor.roomId = room.id;
@@ -98,14 +98,22 @@ export function collectTableNotices(
     cursor.seenIds = new Set(events.map((event) => event.id));
     return [];
   }
-  const notices: TableNotice[] = [];
+  const fresh: TableEvent[] = [];
   for (const event of events) {
     if (event.sequence <= cursor.sequence) continue;
     cursor.sequence = event.sequence;
     if (cursor.seenIds.has(event.id)) continue;
     cursor.seenIds.add(event.id);
-    const notice = notificationForEvent(event, room.players);
-    if (notice) notices.push(notice);
+    fresh.push(event);
   }
-  return notices;
+  return fresh;
+}
+
+export function collectTableNotices(
+  cursor: ReturnType<typeof createNotificationCursor>,
+  room: RoomView,
+): TableNotice[] {
+  return collectTableEvents(cursor, room).flatMap(
+    (event) => notificationForEvent(event, room.players) ?? [],
+  );
 }

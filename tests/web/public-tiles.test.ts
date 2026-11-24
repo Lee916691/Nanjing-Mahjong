@@ -41,7 +41,7 @@ it('renders the same public concealed kong back/face/face/back for all seats', (
     const history = updateTableHistory(null, state);
     expect(history.records[0]!.text).toBe('玩家0（东位）暗杠成立：1万');
     const event = state.tableEvents[0]!;
-    expect(soundForEvent(event)).toBe('operation');
+    expect(soundForEvent(event)).toBe('gang');
     expect(visualForEvent(event, state)).toEqual({ id: event.id, hand: 1, kind: 'meld', seat: 0 });
   }
 });

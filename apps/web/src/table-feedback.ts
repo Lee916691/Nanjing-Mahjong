@@ -1,8 +1,17 @@
 import type { RoomView, TableEvent } from '@nanjing-mahjong/shared-types';
-import { collectTableNotices } from './table-notifications';
-import type { createNotificationCursor } from './table-notifications';
+export { collectTableEvents as collectTableFeedback } from './table-notifications';
 
-export type TableSound = 'operation' | 'special' | 'win' | 'draw' | 'settled';
+export type TableSound =
+  | 'deal'
+  | 'discard'
+  | 'flower'
+  | 'peng'
+  | 'gang'
+  | 'hu'
+  | 'self-draw'
+  | 'special'
+  | 'draw'
+  | 'match-end';
 export interface TableFeedback {
   id: number;
   hand: number;
@@ -13,20 +22,27 @@ export interface TableFeedback {
 
 export function soundForEvent(event: TableEvent): TableSound | null {
   switch (event.type) {
+    case 'hand-started':
+      return 'deal';
+    case 'tile-discarded':
+      return 'discard';
+    case 'flower-replaced':
+      return 'flower';
     case 'peng':
+      return 'peng';
     case 'ming-gang':
     case 'an-gang':
     case 'bu-gang':
-      return 'operation';
+      return 'gang';
     case 'special-rule-confirmed':
     case 'mouth-locked':
       return 'special';
     case 'hu':
-      return 'win';
+      return event.summary === '自摸胡' ? 'self-draw' : 'hu';
     case 'draw':
       return 'draw';
-    case 'hand-settled':
-      return 'settled';
+    case 'score-changed':
+      return event.reason === 'four-identical-discards' ? 'special' : null;
     default:
       return null;
   }
@@ -56,17 +72,6 @@ export function visualForEvent(event: TableEvent, room: RoomView): TableFeedback
       // Special rules/locks use the existing notice's emphasis, with no second message.
       return null;
   }
-}
-
-export function collectTableFeedback(
-  cursor: ReturnType<typeof createNotificationCursor>,
-  room: RoomView,
-): TableEvent[] {
-  // Reuse the reviewed algorithm with an independent cursor, never the notice cursor.
-  const ids = new Set(collectTableNotices(cursor, room).map((notice) => notice.id));
-  return [...room.tableEvents]
-    .sort((a, b) => a.sequence - b.sequence)
-    .filter((event) => ids.delete(event.id));
 }
 
 export function readSoundMuted(): boolean {
@@ -129,7 +134,7 @@ export function createTableAudio(
         }
         next();
       };
-      audio.volume = 0.45;
+      audio.volume = sound === 'discard' ? 0.25 : 0.45;
       audio.onended = audio.onerror = finish;
       // Bound loading/playback even if the browser never reports completion.
       timer = setTimeout(finish, 1200);
@@ -148,9 +153,16 @@ export function createTableAudio(
       muted = value;
       if (muted) clear();
     },
-    enqueue(events: TableEvent[]) {
+    enqueue(events: TableEvent[], matchEnded = false) {
       if (muted || !activated || !isVisible()) return;
-      queue.push(...events.flatMap((event) => soundForEvent(event) ?? []));
+      for (const event of events) {
+        const sound = soundForEvent(event);
+        if (!sound) continue;
+        if (event.type === 'hu') {
+          queue.push(...Array.from(new Set(event.winnerSeats), () => sound));
+        } else queue.push(sound);
+      }
+      if (matchEnded) queue.push('match-end');
       next();
     },
     clear,

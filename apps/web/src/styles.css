@@ -11,6 +11,47 @@
 body {
   margin: 0;
 }
+.app-viewport {
+  --screen-height: 100dvh;
+}
+.app-screen {
+  container: app-screen / inline-size;
+}
+.app-viewport--touch {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  position: fixed;
+  inset: 0 0 auto;
+  height: 100dvh;
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  overflow: clip;
+  background: #f5f3ea;
+}
+.app-viewport--touch:has(.game-shell) {
+  background: #162e2c;
+}
+.app-viewport--touch .app-screen {
+  position: absolute;
+  top: var(--safe-top);
+  left: var(--safe-left);
+  width: var(--screen-width);
+  height: var(--screen-height);
+  transform-origin: top left;
+  transform: scale(var(--screen-scale));
+}
+.app-viewport--rotated .app-screen {
+  transform: translateX(var(--rotation-offset)) rotate(90deg) scale(var(--screen-scale));
+}
+.app-viewport--touch .app-scroll {
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: none;
+}
+.app-viewport--touch .app-scroll:has(> .game-shell) {
+  overflow: clip;
+}
 button,
 input {
   font: inherit;
@@ -320,6 +361,8 @@ a {
   padding: 30px;
   border-radius: 12px;
   max-width: 460px;
+  max-height: calc(var(--screen-height) - 16px);
+  overflow-y: auto;
 }
 .confirm p {
   line-height: 1.8;
@@ -335,8 +378,7 @@ footer {
   font-size: 11px;
   padding: 25px 0;
 }
-@media (max-width: 1400px) {
-  .shell,
+@container app-screen (max-width: 1400px) {
   .header {
     height: 70px;
   }
@@ -350,7 +392,7 @@ footer {
     font-size: 64px;
   }
 }
-@media (max-width: 900px) {
+@container app-screen (max-width: 900px) {
   .landing {
     grid-template-columns: 1fr;
     gap: 25px;
@@ -403,7 +445,7 @@ footer {
   padding: 44px 0;
 }
 .guide-panel h1 {
-  font-size: clamp(28px, 4vw, 44px);
+  font-size: clamp(28px, 4cqw, 44px);
   margin: 14px 0 30px;
 }
 .guide-grid {
@@ -467,7 +509,7 @@ footer {
   padding-right: 10px;
   border-right: 1px solid #ffffff20;
 }
-@media (max-width: 760px) {
+@container app-screen (max-width: 760px) {
   .header {
     flex-wrap: wrap;
     gap: 18px;
@@ -522,7 +564,7 @@ footer {
 .meld-group {
   border-color: #dce1d5;
 }
-@media (max-width: 760px) {
+@container app-screen (max-width: 760px) {
   .header {
     height: auto;
     padding: 20px 0;

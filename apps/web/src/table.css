@@ -121,7 +121,7 @@ button.tile.selected:hover {
 }
 .game-shell {
   max-width: none;
-  min-height: 100svh;
+  min-height: var(--screen-height);
   padding: 0 18px;
   color: #e7ece3;
   background: #162e2c;
@@ -196,7 +196,7 @@ button.tile.selected:hover {
   top: 115px;
   left: 50%;
   transform: translateX(-50%);
-  max-width: 80vw;
+  max-width: 80%;
   width: max-content;
   z-index: 20;
   padding: 10px 22px;
@@ -954,16 +954,14 @@ button.tile.selected:hover {
   background: #446047;
   transform: translateY(-1px);
 }
-.action-bar .primary,
-.action-bar .win-action {
+.action-bar .primary {
   border: 1px solid #e5e9d6;
   background: linear-gradient(#f5f5e9, #dadfca);
   color: #314636;
   box-shadow: 0 2px 0 #83977c;
   min-width: 89px;
 }
-.action-bar .primary:hover:not(:disabled),
-.action-bar .win-action:hover:not(:disabled) {
+.action-bar .primary:hover:not(:disabled) {
   background: #fafaf0;
 }
 .action-bar button:disabled {
@@ -986,6 +984,9 @@ button.tile.selected:hover {
 .game-shell .score-log summary {
   width: max-content;
 }
+.game-shell .score-log:not([open]) {
+  display: none;
+}
 .game-shell .score-log[open] {
   padding: 16px;
   background: #f4f4ea;
@@ -995,7 +996,7 @@ button.tile.selected:hover {
   right: 28px;
   bottom: 30px;
   width: 540px;
-  max-height: 72svh;
+  max-height: calc(var(--screen-height) * 0.72);
   overflow: auto;
   z-index: 25;
   box-shadow: 0 10px 35px #11241d66;
@@ -1073,144 +1074,6 @@ button.tile.selected:hover {
 }
 .hand-deltas--duo {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.table--duo .river {
-  left: 471px;
-  width: 338px;
-}
-.table--duo .discard-grid {
-  grid-template-columns: repeat(12, 26px);
-}
-.duo-turn-label {
-  margin-top: 4px;
-  color: #e5d39d;
-  font-size: 10px;
-}
-
-@media (max-width: 600px) {
-  .game-shell--duo .room-bar {
-    height: auto;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-  .game-shell--duo .room-bar .buttons {
-    flex-wrap: wrap;
-  }
-  .game-shell--duo .table--duo {
-    height: auto;
-    min-height: 0;
-  }
-  .table--duo .table-board {
-    flex: none;
-    height: 1120px;
-  }
-  .table--duo .table-stage {
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 1120px;
-    transform: none;
-  }
-  .table--duo .table-tools {
-    left: 8px;
-    top: 0;
-  }
-  .table--duo .table-edition,
-  .table--duo .self-open::before {
-    display: none;
-  }
-  .table--duo .player-badge {
-    left: 8px;
-    width: calc(100% - 16px);
-  }
-  .table--duo .badge--2 {
-    top: 35px;
-  }
-  .table--duo .badge--0 {
-    top: 690px;
-  }
-  .table--duo .station--2 {
-    left: 8px;
-    top: 115px;
-    width: calc(100% - 16px);
-    height: 125px;
-    transform: none;
-  }
-  .table--duo .opponent-hand .tile-back {
-    width: 18px;
-    flex-basis: 18px;
-    height: 26px;
-  }
-  .table--duo .river {
-    left: 8px;
-    width: calc(100% - 16px);
-    height: 90px;
-    transform: none;
-    --mini-w: 24px;
-    --mini-h: 32px;
-  }
-  .table--duo .river--2 {
-    top: 250px;
-  }
-  .table--duo .river--0 {
-    top: 580px;
-  }
-  .table--duo .discard-grid {
-    grid-template-columns: repeat(12, 24px);
-    max-height: 90px;
-  }
-  .table--duo .table-center {
-    left: calc(50% - 72px);
-    top: 365px;
-  }
-  .table--duo .turn-banner {
-    left: 12px;
-    right: 12px;
-    top: 525px;
-    font-size: 13px;
-  }
-  .table--duo .last-discard-note {
-    left: 12px;
-    top: 550px;
-  }
-  .table--duo .self-open {
-    left: 8px;
-    top: 775px;
-    width: calc(100% - 16px);
-    height: 90px;
-  }
-  .table--duo .self-open .player-open {
-    gap: 10px;
-    height: 90px;
-  }
-  .table--duo .hand-area {
-    left: 8px;
-    right: 8px;
-    top: 880px;
-  }
-  .table--duo .hand {
-    justify-content: flex-start;
-    height: 100px;
-    padding: 18px 0 12px;
-    overflow-x: auto;
-  }
-  .table--duo .hand .tile {
-    --tile-w: 36px;
-    --tile-h: 52px;
-    flex: 0 0 36px;
-  }
-  .table--duo .action-bar {
-    left: 8px;
-    right: 8px;
-    top: 985px;
-  }
-  .table--duo .action-hint {
-    font-size: 12px;
-  }
-  .table--duo .action-bar button {
-    min-height: 44px;
-  }
 }
 .hand-deltas span {
   display: block;
@@ -1292,7 +1155,7 @@ button.tile.selected:hover {
 .hand-result .score-payments b {
   white-space: nowrap;
 }
-@media (max-width: 600px) {
+@container app-screen (max-width: 600px) {
   .hand-result-content {
     padding: 12px;
   }
@@ -1522,7 +1385,7 @@ button.tile.selected:hover {
   font-size: 10px;
   margin-left: 10px;
 }
-@media (max-width: 1100px) {
+@container app-screen (max-width: 1100px) {
   .game-shell {
     padding: 0 8px;
   }
@@ -1557,4 +1420,8 @@ button.tile.selected:hover {
   font-size: 16px;
   font-weight: 500;
   color: #708064;
+}
+
+.seat-layout {
+  display: contents;
 }

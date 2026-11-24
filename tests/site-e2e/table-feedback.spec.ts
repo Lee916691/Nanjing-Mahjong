@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { RoomCommand, RoomEvent, RoomView } from '@nanjing-mahjong/shared-types';
-import { appendTableEvents, apply, view } from '../../apps/server/src/table';
-import { buGangRoom } from '../../apps/server/test/event-fixture';
+import { advance, appendTableEvents, apply, view } from '../../apps/server/src/table';
+import { buGangRoom, specialRuleRoom } from '../../apps/server/test/event-fixture';
+import { twoPlayerRoom } from '../../apps/server/test/two-player-fixture';
 import { execute } from '../../cloud/commands';
 import { settlementRoom } from '../web/hand-result-fixture';
 
@@ -118,13 +119,13 @@ test('local toggle drops pending and muted events, persists and never autoplays 
     window.feedbackTest.hold = true;
   });
   publish([peng, { ...peng, type: 'bu-gang' }]);
-  await expect.poll(() => played(page)).toEqual(['/sounds/operation.wav']);
+  await expect.poll(() => played(page)).toEqual(['/sounds/peng.wav']);
   await page.getByRole('button', { name: '音效：已开启' }).click();
   publish([{ type: 'mouth-locked', hand: 1, seat: 1, fromSeat: 0, mouths: 2 }]);
   await expect.poll(async () => page.locator('.table-history').textContent()).toContain('两嘴');
   await page.getByRole('button', { name: '音效：已静音' }).click();
   await page.waitForTimeout(1300);
-  expect(await played(page)).toEqual(['/sounds/operation.wav']);
+  expect(await played(page)).toEqual(['/sounds/peng.wav']);
   await page.reload();
   await expect(page.getByRole('button', { name: '音效：已开启' })).toBeVisible();
   expect(await played(page)).toEqual([]);
@@ -134,7 +135,7 @@ test('local toggle drops pending and muted events, persists and never autoplays 
   expect(await played(page)).toEqual([]); // Enabled preference still requires this page's interaction.
   await page.locator('.table-history > summary').click();
   publish([peng]);
-  await expect.poll(() => played(page)).toEqual(['/sounds/operation.wav']);
+  await expect.poll(() => played(page)).toEqual(['/sounds/peng.wav']);
   await page.getByRole('button', { name: '音效：已开启' }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: '音效：已静音' })).toBeVisible();
@@ -160,7 +161,7 @@ test('ordered audio and visual IDs survive duplicate/stale views and history rem
   const ids = room.tableEvents.slice(0, 2).map((event) => String(event.id));
   await expect
     .poll(() => played(page))
-    .toEqual(['/sounds/operation.wav', '/sounds/operation.wav', '/sounds/special.wav']);
+    .toEqual(['/sounds/peng.wav', '/sounds/gang.wav', '/sounds/special.wav']);
   await expect.poll(() => targets(page)).toEqual(ids);
   const before = await played(page);
   const visualBefore = await targets(page);
@@ -240,6 +241,9 @@ test('a real discard is emphasized without blocking reactions; unconfirmed and r
   await page.reload();
   await page.getByRole('button', { name: '补杠 7万', exact: true }).click();
   await expect(page.locator('.turn-banner')).toContainText('等待抢补杠胡响应');
+  await expect(page.locator('.seat-region[data-seat="0"] .table-broadcast')).toHaveText(
+    '等待抢补杠响应',
+  );
   expect(await played(page)).toEqual([]);
   expect(await targets(page)).toEqual([]);
   // A separate authoritative discard fact from the real rules engine.
@@ -255,7 +259,58 @@ test('a real discard is emphasized without blocking reactions; unconfirmed and r
     'data-feedback-id',
     String(source.tableEvents[0]!.id),
   );
-  expect(await played(page)).toEqual([]);
+  await expect.poll(() => played(page)).toEqual(['/sounds/discard.wav']);
+  await expect(page.locator('.table-broadcast')).toHaveCount(0);
+});
+
+test.describe('touch landscape broadcasts', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('public broadcast anchors show confirmed flowers and simultaneous score changes even when muted', async ({
+    page,
+  }, info) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const { room, publish } = await mount(page, specialRuleRoom('four-winds-gathered'));
+    await page.getByRole('button', { name: '音效：已静音' }).click();
+    publish(
+      ['春', '夏', '秋'].map((label) => ({
+        type: 'flower-replaced',
+        hand: 1,
+        seat: 1,
+        flower: { family: 'flower', label },
+      })),
+    );
+    const flowerSeat = page.locator('.seat-region[data-seat="1"] .table-broadcast');
+    await expect(flowerSeat).toHaveText('补花 ×3');
+    await expect(flowerSeat).toHaveCSS('animation-name', 'none');
+    await expect.poll(() => played(page)).toEqual(Array(3).fill('/sounds/flower.wav'));
+    await page.getByRole('button', { name: '音效：已开启' }).click();
+    await page.setViewportSize({ width: 640, height: 320 });
+    await expect(page.locator('.app-viewport--touch.app-viewport--landscape')).toHaveCount(1);
+    apply(room, { type: 'DISCARD_TILE', tileId: 'wind-north-1' });
+    advance(room);
+    room.revision++;
+    await expect(page.locator('.seat-region[data-seat="0"] .table-broadcast')).toHaveText(
+      '四风归齐',
+    );
+    await expect(page.locator('[data-score-seat="0"]')).toBeVisible();
+    await expect(page.locator('.table-broadcast-delta')).toHaveText(['+30', '−10', '−10', '−10']);
+    await expect(page.locator('.seat-region[data-seat="0"] .player-identity b')).toContainText(
+      /1,?030/,
+    );
+    expect(
+      await page.locator('.table-broadcast-delta').evaluateAll((nodes) =>
+        nodes.every((node) => {
+          const box = node.getBoundingClientRect();
+          return (
+            box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth
+          );
+        }),
+      ),
+    ).toBe(true);
+    expect(await played(page)).toHaveLength(3);
+    await page.screenshot({ path: info.outputPath('four-winds-small-landscape.png') });
+  });
 });
 
 test('background clears pending sounds and consumes missed events without catch-up', async ({
@@ -284,6 +339,28 @@ test('background clears pending sounds and consumes missed events without catch-
   await expect(page.locator('[data-feedback-id]')).toHaveCount(0);
   publish([peng]);
   await expect.poll(() => played(page)).toHaveLength(2);
+});
+
+test('the two-player table displays both real-time amounts at the occupied seats', async ({
+  page,
+}) => {
+  const { publish } = await mount(page, twoPlayerRoom());
+  publish([
+    { type: 'special-rule-confirmed', hand: 1, rule: 'flower-kong', seat: 1 },
+    {
+      type: 'score-changed',
+      hand: 1,
+      reason: 'flower-kong-created',
+      changes: [
+        { seat: 0, delta: -20 },
+        { seat: 1, delta: 20 },
+      ],
+    },
+  ]);
+  await expect(page.locator('.seat-region[data-seat="1"] .table-broadcast')).toHaveText('花杠');
+  await expect(page.locator('[data-score-seat="1"]')).toBeVisible();
+  await expect(page.locator('.table-broadcast-delta')).toHaveText(['−20', '+20']);
+  expect(await played(page)).toEqual([]);
 });
 
 test('reduced motion removes transitions and canceled effects cannot block the next hand', async ({
@@ -329,19 +406,15 @@ test('reduced motion removes transitions and canceled effects cannot block the n
   expect(await title.evaluate((node) => getComputedStyle(node).transitionDuration)).toBe('0s');
   expect(await title.evaluate((node) => getComputedStyle(node).filter)).toBe('none');
   await title.evaluate((node) => node.getAnimations().forEach((animation) => animation.cancel()));
-  await page.getByRole('button', { name: /开始下一把/ }).click();
-  await expect(page.getByRole('button', { name: '已准备 · 1/4' })).toBeDisabled();
+  await page.getByRole('button', { name: /确认下一手/ }).click();
+  await expect(page.getByRole('button', { name: '你已确认 · 1/4' })).toBeDisabled();
   expect(commands).toEqual(['room:next-ready']);
-  await expect
-    .poll(() => played(page))
-    .toEqual(['/sounds/operation.wav', '/sounds/draw.wav', '/sounds/settled.wav']);
+  await expect.poll(() => played(page)).toEqual(['/sounds/peng.wav', '/sounds/draw.wav']);
   await expect.poll(() => targets(page)).toHaveLength(3);
   await expect(page.locator('[data-feedback-id]')).toHaveCount(0);
 });
 
-test('live multi-winner hu highlights the result and plays each fact once, with a distinct settlement cue', async ({
-  page,
-}) => {
+test('live multi-winner hu shows each winner and keeps the settlement silent', async ({ page }) => {
   const { room } = await mount(page);
   await page.getByRole('button', { name: '音效：已静音' }).click();
   const result = settlementRoom('discard');
@@ -353,10 +426,11 @@ test('live multi-winner hu highlights the result and plays each fact once, with 
   room.nextTableEventSequence = result.nextTableEventSequence;
   room.revision++;
   await expect(page.locator('.result-winners p')).toHaveCount(3);
+  await expect(page.locator('.result-winners .table-broadcast')).toHaveText(['胡', '胡', '胡']);
   await expect(page.locator('#hand-result-title')).toHaveAttribute('data-feedback-id');
   await expect
     .poll(() => played(page))
-    .toEqual(['/sounds/win.wav', '/sounds/win.wav', '/sounds/win.wav', '/sounds/settled.wav']);
+    .toEqual(['/sounds/discard.wav', '/sounds/hu.wav', '/sounds/hu.wav', '/sounds/hu.wav']);
   const ids = result.tableEvents
     .filter(
       (event) =>
@@ -390,7 +464,7 @@ test('long names, multi-winner result and expanded history keep the sound toggle
     publish([{ type: 'mouth-locked', hand: 1, seat: 1, fromSeat: 0, mouths: 3 }]);
     await expect(page.locator('.table-event-notice')).toContainText('三嘴');
     await expect(page.locator('.table-event-notice')).toHaveClass(/notice-emphasis/);
-    const next = page.getByRole('button', { name: /开始下一把/ });
+    const next = page.getByRole('button', { name: /确认下一手/ });
     await expect(next).toBeVisible();
     await expect(next).toBeEnabled();
     const [button, dialog, history] = await Promise.all([
@@ -415,11 +489,22 @@ test('long names, multi-winner result and expanded history keep the sound toggle
     await expect(page.locator('.table-event-notice')).toHaveCount(0, { timeout: 6000 });
   }
   expect(commands).toEqual([]);
-  for (const sound of ['operation', 'special', 'win', 'draw', 'settled']) {
+  for (const sound of [
+    'deal',
+    'discard',
+    'flower',
+    'peng',
+    'gang',
+    'hu',
+    'self-draw',
+    'special',
+    'draw',
+    'match-end',
+  ]) {
     const response = await page.request.get(`/sounds/${sound}.wav`);
     expect(response.ok()).toBe(true);
     const wav = await response.body();
     expect(wav.subarray(0, 4).toString()).toBe('RIFF');
-    expect(wav.length).toBeLessThan(10000);
+    expect(wav.length).toBeLessThan(56000);
   }
 });

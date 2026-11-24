@@ -21,7 +21,19 @@ test('settlement button counts four confirmations and opens the next hand', asyn
     result: { type: 'draw', reason: 'wall-exhausted' },
   };
   advance(room);
-  const contexts = await Promise.all(sessions.map(() => browser.newContext()));
+  const contexts = await Promise.all(
+    sessions.map((_, i) =>
+      browser.newContext(
+        i < 2
+          ? {}
+          : {
+              hasTouch: true,
+              isMobile: true,
+              viewport: { width: 844, height: 390 },
+            },
+      ),
+    ),
+  );
   try {
     const pages = await Promise.all(
       contexts.map(async (context, i) => {
@@ -55,11 +67,11 @@ test('settlement button counts four confirmations and opens the next hand', asyn
       await expect(page.locator('.hand-score-details')).toHaveAttribute('open');
     }
     for (let i = 0; i < 3; i++) {
-      await pages[i]!.getByRole('button', { name: /开始下一把/ }).click();
-      await expect(pages[i]!.getByRole('button', { name: /已准备/ })).toBeDisabled();
+      await pages[i]!.getByRole('button', { name: /确认下一手/ }).click();
+      await expect(pages[i]!.getByRole('button', { name: /你已确认/ })).toBeDisabled();
     }
-    await expect(pages[3]!.getByRole('button', { name: '开始下一把 · 3/4' })).toBeVisible();
-    await pages[3]!.getByRole('button', { name: /开始下一把/ }).click();
+    await expect(pages[3]!.getByRole('button', { name: '确认下一手 · 3/4' })).toBeVisible();
+    await pages[3]!.getByRole('button', { name: /确认下一手/ }).click();
     for (const page of pages)
       await expect(page.getByRole('heading', { name: /第 2 手/ })).toBeVisible();
   } finally {

@@ -86,7 +86,7 @@ test('details preserve snapshots and clock, keep confirmation usable and honor p
     }),
   ).toBe(facts);
   expect(room.remainingMs!).toBeLessThan(remaining);
-  const next = page.getByRole('button', { name: /开始下一把/ });
+  const next = page.getByRole('button', { name: /确认下一手/ });
   online.delete('p2');
   await expect(next).toBeDisabled();
   await expect(page.locator('.result-bottom')).toContainText('等待玩家2重连');
@@ -99,7 +99,7 @@ test('details preserve snapshots and clock, keep confirmation usable and honor p
   await expect(page.locator('.connection')).toHaveText('已连接', { timeout: 8000 });
   await expect(next).toBeEnabled();
   await next.click();
-  await expect(page.getByRole('button', { name: '已准备 · 1/4' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '你已确认 · 1/4' })).toBeDisabled();
   expect(commands).toEqual(['room:next-ready']);
   expect(room.nextHandReady).toEqual([0]);
   await page.getByRole('button', { name: '查看牌桌', exact: true }).click();
@@ -124,7 +124,7 @@ test('all winners, long formulas and names fit desktop, narrow and expanded hist
       node.scrollTop = 0;
     });
     await expect(dialog.locator('h2')).toBeVisible();
-    await expect(page.getByRole('button', { name: /开始下一把/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /确认下一手/ })).toBeVisible();
     await page.screenshot({ path: info.outputPath(`settlement-${width}-summary.png`) });
     await page.locator('.table-history > summary').click();
     await dialog.locator('.hand-score-details > summary').click();
@@ -133,7 +133,7 @@ test('all winners, long formulas and names fit desktop, narrow and expanded hist
     await content.evaluate((node) => {
       node.scrollTop = node.scrollHeight;
     });
-    const next = page.getByRole('button', { name: /开始下一把/ });
+    const next = page.getByRole('button', { name: /确认下一手/ });
     await expect(next).toBeVisible();
     await expect(next).toBeEnabled();
     const [board, result, footer, history] = await Promise.all([
@@ -156,8 +156,8 @@ test('all winners, long formulas and names fit desktop, narrow and expanded hist
     await page.locator('.table-history > summary').click();
   }
   expect(commands).toEqual([]);
-  await page.getByRole('button', { name: /开始下一把/ }).click();
-  await expect(page.getByRole('button', { name: '已准备 · 1/4' })).toBeDisabled();
+  await page.getByRole('button', { name: /确认下一手/ }).click();
+  await expect(page.getByRole('button', { name: '你已确认 · 1/4' })).toBeDisabled();
 });
 
 test('legacy payments stay readable and final match ranking, details and rematch are unchanged', async ({

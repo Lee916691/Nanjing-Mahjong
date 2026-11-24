@@ -43,9 +43,7 @@ describe('two-player views', () => {
     expect(html).toContain('seat-region--2');
     expect(html).not.toContain('seat-region--1');
     expect(html).not.toContain('seat-region--3');
-    expect(html).toContain('第 4 圈 · 第 2 庄');
-    expect(html).toContain('第8庄 · 末庄');
-    expect(html).not.toContain('第16庄');
+    expect(html).toContain('双人 · 第8/8庄 · 末庄 · 第4圈');
   });
 
   it('renders exactly two settlement cards, one package payment and a two-person confirmation', () => {

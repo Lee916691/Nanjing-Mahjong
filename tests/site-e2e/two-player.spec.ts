@@ -9,7 +9,7 @@ test('two friends create a fixed two-seat room, play, refresh and resume', async
 }, testInfo) => {
   const contexts = await Promise.all([
     browser.newContext({ viewport: { width: 1366, height: 768 } }),
-    browser.newContext({ viewport: { width: 1366, height: 768 } }),
+    browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } }),
     browser.newContext({ viewport: { width: 1366, height: 768 } }),
   ]);
   const pages = await Promise.all(contexts.map((context) => context.newPage()));
@@ -38,8 +38,12 @@ test('two friends create a fixed two-seat room, play, refresh and resume', async
       await expect(page.getByLabel('麻将桌')).toBeVisible();
       await expect(page.locator('.seat-region')).toHaveCount(2);
       await expect(page.locator('.seat-region--2')).toHaveCount(1);
-      await expect(page.locator('.room-bar')).toContainText('/ 8 有效庄次');
+      await expect(
+        page.locator('.seat-region--1, .seat-region--3, .river--1, .river--3'),
+      ).toHaveCount(0);
+      await expect(page.locator('.table-progress')).toContainText('第1/8庄');
     }
+    await expect(opponent!.locator('.app-viewport--touch .game-shell')).toBeVisible();
     for (let step = 0; step < 8; step++) {
       for (const page of [host!, opponent!]) {
         const passInitial = page.getByRole('button', { name: '不报', exact: true });
@@ -65,7 +69,9 @@ test('two friends create a fixed two-seat room, play, refresh and resume', async
     await expect(opponent!.getByLabel('麻将桌')).toBeVisible();
     await expect(opponent!.locator('.seat-region--2')).toHaveCount(1);
     await host!.screenshot({ path: testInfo.outputPath('two-player-desktop.png'), fullPage: true });
+    await opponent!.screenshot({ path: testInfo.outputPath('two-player-phone.png') });
     await opponent!.setViewportSize({ width: 390, height: 844 });
+    await expect(opponent!.locator('.app-viewport--rotated .game-shell')).toBeVisible();
     await expect
       .poll(async () => (await opponent!.locator('.hand .tile').first().boundingBox())?.width ?? 0)
       .toBeGreaterThanOrEqual(36);
@@ -80,7 +86,8 @@ test('two friends create a fixed two-seat room, play, refresh and resume', async
     await expect(host!.getByRole('alert')).toContainText('牌局已暂停', { timeout: 20000 });
     await contexts[1]!.setOffline(false);
     await expect(host!.getByRole('alert')).toHaveCount(0, { timeout: 20000 });
-    await host!.getByRole('button', { name: '提前结束', exact: true }).click();
+    await host!.getByRole('button', { name: '房间选项', exact: true }).click();
+    await host!.getByRole('button', { name: '提前结束本将', exact: true }).click();
     await host!.getByRole('button', { name: '确认结束', exact: true }).click();
     await expect(host!.locator('.final-panel')).toBeVisible();
     await host!.getByRole('button', { name: '再来一将', exact: true }).click();
@@ -151,20 +158,20 @@ test('legal two-player fixtures continue the eighth turn, then finish with two c
           page.getByRole('dialog').getByText('自摸加花 2 花', { exact: true }),
         ).toBeVisible();
         await expect(
-          page.getByRole('button', { name: '开始下一把 · 0/2', exact: true }),
+          page.getByRole('button', { name: '确认下一手 · 0/2', exact: true }),
         ).toBeVisible();
       }
-      await pages[0]!.getByRole('button', { name: /开始下一把/ }).click();
+      await pages[0]!.getByRole('button', { name: /确认下一手/ }).click();
       await expect(
-        pages[1]!.getByRole('button', { name: '开始下一把 · 1/2', exact: true }),
+        pages[1]!.getByRole('button', { name: '确认下一手 · 1/2', exact: true }),
       ).toBeVisible();
       await pages[1]!.reload();
       await expect(
-        pages[1]!.getByRole('button', { name: '开始下一把 · 1/2', exact: true }),
+        pages[1]!.getByRole('button', { name: '确认下一手 · 1/2', exact: true }),
       ).toBeVisible();
-      await pages[1]!.getByRole('button', { name: /开始下一把/ }).click();
+      await pages[1]!.getByRole('button', { name: /确认下一手/ }).click();
       for (const page of pages)
-        await expect(page.locator('.room-bar')).toContainText(`第 ${hand + 1} 手`);
+        await expect(page.getByRole('heading', { name: `第 ${hand + 1} 手` })).toBeVisible();
     }
     for (const page of pages) await expect(page.locator('.final-panel')).toBeVisible();
     expect(room.status).toBe('completed');

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
 import type { ActionChoice, PlayerGameView, RoomView } from '@nanjing-mahjong/shared-types';
 import { MahjongTile } from './MahjongTile';
 import { HandResult } from './HandResult';
@@ -10,6 +9,8 @@ import { TableHistory } from './TableHistory';
 import type { TableHistoryState } from './table-history';
 import { SoundToggle } from './SoundToggle';
 import type { TableFeedback } from './table-feedback';
+import type { TableBroadcast } from './table-broadcasts';
+import { TableBroadcastDelta, TableBroadcastText } from './TableBroadcast';
 import { relativeSeat } from './room-mode';
 
 const winds = ['东', '南', '西', '北'];
@@ -68,13 +69,11 @@ function Meld({
 }
 function PlayerOpen({
   player,
-  self,
   matching,
   feedback,
   playerCount = 4,
 }: {
   player: PlayerGameView;
-  self: boolean;
   matching: string | null;
   feedback?: TableFeedback;
   playerCount?: number;
@@ -83,7 +82,7 @@ function PlayerOpen({
     <div className="player-open" aria-label={`${player.name}的公开牌区`}>
       <div className="owned-flowers">
         <span className="owned-label">
-          {self ? '我的' : player.name} · 花牌 <b>{player.flowers.length}</b>
+          花牌 <b>{player.flowers.length}</b>
         </span>
         <div className="flower-tiles">
           {player.flowers.length ? (
@@ -94,7 +93,7 @@ function PlayerOpen({
         </div>
       </div>
       <div className="owned-melds">
-        <span className="owned-label">{self ? '我的' : player.name} · 碰 / 杠</span>
+        <span className="owned-label">碰 / 杠</span>
         <div
           className={`meld-zone ${feedback?.kind === 'meld' && feedback.seat === player.seat ? 'feedback-target' : ''}`}
           data-feedback-id={
@@ -132,6 +131,8 @@ function PlayerBadge({
   active,
   self,
   duo = false,
+  broadcast,
+  scoreBroadcast,
 }: {
   player: PlayerGameView;
   relative: number;
@@ -139,6 +140,8 @@ function PlayerBadge({
   active: boolean;
   self: boolean;
   duo?: boolean;
+  broadcast?: TableBroadcast;
+  scoreBroadcast?: TableBroadcast;
 }) {
   return (
     <article
@@ -166,6 +169,12 @@ function PlayerBadge({
           <small>分</small>
         </b>
       </div>
+      {(broadcast || scoreBroadcast?.changes?.some(({ seat }) => seat === player.seat)) && (
+        <div className="seat-broadcast">
+          <TableBroadcastText cue={broadcast} />
+          <TableBroadcastDelta cue={scoreBroadcast} seat={player.seat} />
+        </div>
+      )}
     </article>
   );
 }
@@ -183,6 +192,7 @@ export function MahjongTable({
   soundMuted = true,
   onToggleSound,
   feedback,
+  broadcasts = [],
 }: {
   room: RoomView;
   connected: boolean;
@@ -197,10 +207,16 @@ export function MahjongTable({
   soundMuted?: boolean;
   onToggleSound?: () => void;
   feedback?: TableFeedback;
+  broadcasts?: TableBroadcast[];
 }) {
-  const viewport = useRef<HTMLDivElement>(null);
+  const viewport = useRef<HTMLElement>(null);
   const board = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
+  const tools = useRef<HTMLDetailsElement>(null);
+  const helpClose = useRef<HTMLButtonElement>(null);
+  const reopenResult = useRef<HTMLButtonElement>(null);
+  const handPress = useRef<{ x: number; y: number; moved: boolean }>(null);
+  const duo = room.ruleSetId === 'nanjing-open-duo';
+  const round = Math.ceil(room.effectiveTurn / room.players.length);
   const [selected, setSelected] = useState('');
   const [hovered, setHovered] = useState<string | null>(null);
   const [help, setHelp] = useState(false);
@@ -208,230 +224,312 @@ export function MahjongTable({
   const [fullScreenError, setFullScreenError] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(false);
   useEffect(() => {
-    const update = () => setIsFullscreen(document.fullscreenElement === viewport.current);
+    const update = () => {
+      const active = document.fullscreenElement;
+      setIsFullscreen(
+        Boolean(
+          active &&
+          (active === viewport.current || active === viewport.current?.closest('.app-viewport')),
+        ),
+      );
+    };
+    update();
     document.addEventListener('fullscreenchange', update);
     return () => document.removeEventListener('fullscreenchange', update);
   }, []);
   useEffect(() => {
-    const node = board.current;
-    if (!node) return;
-    const resize = new ResizeObserver(([entry]) => {
-      if (entry) setScale(Math.min(entry.contentRect.width / 1280, entry.contentRect.height / 760));
-    });
-    resize.observe(node);
-    return () => resize.disconnect();
-  }, []);
+    if (help) helpClose.current?.focus();
+  }, [help]);
+  useEffect(() => {
+    if (hideResult) reopenResult.current?.focus();
+  }, [hideResult]);
   const self = room.players[room.self];
   const hand = self?.hand ?? [];
+  const enabled = connected && !pending && !confirmationUnknown && !room.paused && !room.result;
+  const discards = room.actions.choices.filter((choice) => choice.kind === 'discard');
+  const discard = discards.find((choice) => choice.token === selected);
+  const selectedTile = discard && self?.hand?.find((tile) => tile.id === discard.tileId);
+  useEffect(() => {
+    if (selected && (!selectedTile || !enabled)) setSelected('');
+  }, [selected, selectedTile, enabled]);
   const drawn = hand.find((t) => t.id === self?.drawnTileId);
   const sortedHand = drawn ? [...hand.filter((t) => t.id !== drawn.id), drawn] : hand;
-  const matching = hovered ?? hand.find((t) => t.id === selected)?.label ?? null;
-  const enabled = connected && !pending && !confirmationUnknown && !room.paused && !room.result;
-  const discard = room.actions.choices.find((a) => a.kind === 'discard' && a.tileId === selected);
-  const canDiscard = room.actions.choices.some((a) => a.kind === 'discard');
-  const act = (choice: ActionChoice) => {
+  const matching = enabled ? (hovered ?? selectedTile?.label ?? null) : null;
+  const canDiscard = discards.length > 0;
+  const latestDiscard = room.responseWindow?.source !== 'bu-gang' ? room.lastDiscard : undefined;
+  const latestDiscardId = latestDiscard?.id;
+  useEffect(() => {
+    if (!latestDiscardId) return;
+    const tile = board.current?.querySelector<HTMLElement>('.discard-grid > .latest');
+    const river = tile?.parentElement;
+    if (river && tile)
+      river.scrollTop = Math.max(0, tile.offsetTop + tile.offsetHeight - river.clientHeight + 5);
+  }, [latestDiscardId]);
+  const clearSelection = () => {
     setSelected('');
     setHovered(null);
+  };
+  const act = (choice: ActionChoice) => {
+    if (!enabled) return;
+    clearSelection();
     onAction(choice);
   };
   const status = tableStatus(room, connected, pending, confirmationUnknown);
   const currentFeedback = feedback?.hand === room.hand ? feedback : undefined;
+  const showingResult = Boolean(room.result && !hideResult);
+  const centralBroadcast = broadcasts.find((cue) => cue.seat === undefined);
+  const scoreBroadcast = broadcasts.find((cue) => cue.changes);
+  const turnBanner = (
+    <div className={`turn-banner ${canDiscard && enabled ? 'your-turn' : ''}`} role="status">
+      <i />
+      {status.title}
+    </div>
+  );
+  const closeHelp = () => {
+    setHelp(false);
+    tools.current?.querySelector('summary')?.focus();
+  };
   async function fullScreen() {
+    const touchViewport = viewport.current?.closest('.app-viewport--touch');
     try {
-      if (document.fullscreenElement) await document.exitFullscreen();
-      else await viewport.current?.requestFullscreen();
+      setFullScreenError('');
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        return;
+      }
+      const target = touchViewport ?? viewport.current;
+      await target?.requestFullscreen();
     } catch {
-      setFullScreenError('浏览器暂不支持全屏，可使用 F11 放大牌桌');
+      setFullScreenError('浏览器暂不支持全屏，可手动横置手机或在普通页面继续打牌');
+      return;
+    }
+    if (!touchViewport) return;
+    const orientation = screen.orientation as
+      | (ScreenOrientation & {
+          lock?: (value: 'landscape') => Promise<void>;
+        })
+      | undefined;
+    await orientation?.lock?.('landscape').catch(() => {});
+  }
+  async function roomOptions() {
+    try {
+      if (document.fullscreenElement === viewport.current) await document.exitFullscreen();
+      onRoomOptions?.();
+    } catch {
+      setFullScreenError('请先退出全屏，再打开房间选项');
     }
   }
-  return (
-    <section
-      className={room.ruleSetId === 'nanjing-open-duo' ? 'table table--duo' : 'table'}
-      aria-label="麻将桌"
-      ref={viewport}
-    >
-      {onToggleSound && <SoundToggle muted={soundMuted} onToggle={onToggleSound} />}
-      <TableNotification notice={notification} />
-      <TableHistory history={history} />
-      <div className="table-board" ref={board}>
-        <div className="table-stage" style={{ '--table-scale': scale } as CSSProperties}>
-          <div className="table-trim" aria-hidden="true" />
-          <div className="table-emblem" aria-hidden="true">
-            南京
-          </div>
-          <div className="table-tools">
-            <button onClick={() => setHelp(!help)} aria-expanded={help}>
+  const content = (
+    <>
+      <div
+        className="table-toolbar"
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return;
+          const panel = (event.target as HTMLElement).closest<HTMLDetailsElement>(
+            '.table-history[open]',
+          );
+          if (panel) {
+            event.preventDefault();
+            panel.open = false;
+            panel.querySelector('summary')?.focus();
+          }
+        }}
+      >
+        <span className="table-room">房间 {room.id}</span>
+        {onToggleSound && <SoundToggle muted={soundMuted} onToggle={onToggleSound} />}
+        <TableHistory history={history} />
+        {onRoomOptions && <button onClick={() => void roomOptions()}>房间选项</button>}
+        <details
+          className="table-menu"
+          ref={tools}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && event.currentTarget.open) {
+              event.preventDefault();
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
+            }
+          }}
+        >
+          <summary>牌桌工具</summary>
+          <div>
+            <button
+              aria-expanded={help}
+              onClick={() => {
+                setHelp(true);
+                if (tools.current) tools.current.open = false;
+              }}
+            >
               牌面说明
             </button>
-            {onRoomOptions && (
-              <button
-                onClick={() => {
-                  if (document.fullscreenElement) {
-                    void document
-                      .exitFullscreen()
-                      .then(onRoomOptions)
-                      .catch(() => setFullScreenError('请先退出全屏，再打开房间选项'));
-                  } else onRoomOptions();
-                }}
-              >
-                房间选项
-              </button>
-            )}
             <button onClick={() => void fullScreen()}>{isFullscreen ? '退出全屏' : '全屏'}</button>
           </div>
-          <div className="table-edition">
-            金陵好友局 <span>NANJING MAHJONG</span>
-          </div>
-          {room.players.map((player, seat) => {
-            if (!player) return null;
-            const relative = relativeSeat(room, seat);
-            const active =
-              enabled &&
-              !room.result &&
-              (room.current === seat || (seat === room.self && room.actions.choices.length > 0));
-            return (
-              <div key={seat} className={`seat-region seat-region--${relative}`}>
-                <PlayerBadge
-                  player={player}
-                  relative={relative}
-                  dealer={seat === room.dealer}
-                  active={active}
-                  self={seat === room.self}
-                  duo={room.ruleSetId === 'nanjing-open-duo'}
-                />
-                {relative !== 0 && (
-                  <div className={`opponent-station station--${relative}`} data-owner={seat}>
+        </details>
+      </div>
+      <TableNotification notice={notification} />
+      <div className="table-board" ref={board}>
+        <div className="table-stage">
+          <div className="seat-layout">
+            {room.players.map((player, seat) => {
+              if (!player) return null;
+              const relative = relativeSeat(room, seat);
+              const followsCurrent =
+                room.phase === 'waiting-for-discard' || room.phase === 'waiting-for-draw';
+              const active =
+                enabled &&
+                ((followsCurrent && room.current === seat) ||
+                  (seat === room.self && room.actions.choices.length > 0));
+              const responseSource = room.responseWindow?.actorSeat === seat;
+              return (
+                <div
+                  key={seat}
+                  className={`seat-region seat-region--${relative}${responseSource ? ' response-source' : ''}`}
+                  data-seat={seat}
+                >
+                  <PlayerBadge
+                    player={player}
+                    relative={relative}
+                    dealer={seat === room.dealer}
+                    active={active}
+                    self={seat === room.self}
+                    duo={duo}
+                    broadcast={
+                      showingResult ? undefined : broadcasts.find((cue) => cue.seat === seat)
+                    }
+                    scoreBroadcast={showingResult ? undefined : scoreBroadcast}
+                  />
+                  <div
+                    className={
+                      relative === 0 ? 'self-open' : `opponent-station station--${relative}`
+                    }
+                    data-owner={seat}
+                  >
                     <PlayerOpen
                       player={player}
-                      self={false}
                       matching={matching}
                       feedback={currentFeedback}
                       playerCount={room.players.length}
                     />
+                  </div>
+                  <div
+                    className={`river river--${relative}`}
+                    data-relative={relative}
+                    aria-label={`${player.name}的弃牌`}
+                  >
                     <div
-                      className="opponent-hand"
-                      aria-label={`${player.name}的暗手，共${player.handCount}张`}
+                      className="discard-grid"
+                      tabIndex={player.discards.length > 0 ? 0 : undefined}
                     >
-                      {Array.from({ length: player.handCount }, (_, n) => (
-                        <span className="tile-back" key={n} aria-hidden="true" />
+                      {player.discards.map((tile) => (
+                        <MahjongTile
+                          key={tile.id}
+                          tile={tile}
+                          small
+                          highlight={matching === tile.label}
+                          latest={tile.id === latestDiscard?.id}
+                          feedbackId={
+                            currentFeedback?.kind === 'discard' &&
+                            currentFeedback.seat === seat &&
+                            currentFeedback.tileId === tile.id
+                              ? currentFeedback.id
+                              : undefined
+                          }
+                        />
                       ))}
                     </div>
                   </div>
-                )}
-                {relative === 0 && (
-                  <div className="self-open" data-owner={seat}>
-                    <PlayerOpen
-                      player={player}
-                      self
-                      matching={matching}
-                      feedback={currentFeedback}
-                      playerCount={room.players.length}
-                    />
-                  </div>
-                )}
-                <div
-                  className={`river river--${relative}`}
-                  data-relative={relative}
-                  aria-label={`${player.name}的弃牌`}
-                >
-                  <div className="discard-grid">
-                    {player.discards.map((tile) => (
-                      <MahjongTile
-                        key={tile.id}
-                        tile={tile}
-                        small
-                        highlight={matching === tile.label}
-                        latest={tile.id === room.lastDiscard?.id}
-                        feedbackId={
-                          currentFeedback?.kind === 'discard' &&
-                          currentFeedback.seat === seat &&
-                          currentFeedback.tileId === tile.id
-                            ? currentFeedback.id
-                            : undefined
-                        }
-                      />
-                    ))}
-                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
+          {!showingResult && centralBroadcast && (
+            <div className="table-central-broadcast">
+              <TableBroadcastText cue={centralBroadcast} />
+            </div>
+          )}
           <div
             className="table-center"
-            aria-label={`第${room.hand}手，第${room.effectiveTurn}有效庄次，余${room.remaining}张`}
+            aria-label={`第${room.hand}手，第${room.effectiveTurn}有效庄次，第${round}圈，余${room.remaining}张`}
           >
-            {room.players.map(
-              (player, seat) =>
-                player && (
-                  <div
-                    key={seat}
-                    className={`compass compass--${relativeSeat(room, seat)} ${room.current === seat && enabled ? 'active' : ''}`}
-                  >
-                    {room.ruleSetId === 'nanjing-open-duo'
-                      ? seat === room.self
-                        ? '你'
-                        : '对手'
-                      : winds[seat]}
-                    {seat === room.dealer && <i />}
-                  </div>
-                ),
-            )}
-            <span className="round-label">
-              第 {Math.ceil(room.effectiveTurn / room.players.length)} 圈 · 第{' '}
-              {((room.effectiveTurn - 1) % room.players.length) + 1} 庄
+            <span className="table-progress">
+              {duo ? '双人' : '四人'} · 第{room.effectiveTurn}/{room.totalEffectiveDealerTurns}庄
+              {room.effectiveTurn === room.totalEffectiveDealerTurns ? ' · 末庄' : ''} · 第{round}圈
             </span>
+            <h2 className="table-hand-label">第 {room.hand} 手</h2>
             <strong className="remaining-tiles">
               {room.remaining}
               <small>余牌</small>
             </strong>
-            <span className="hand-index">
-              第 {room.hand} 手 <i />{' '}
-              {room.ruleSetId === 'nanjing-open-duo' ? '双人敞开头' : '敞开头'}
-            </span>
-            {room.ruleSetId === 'nanjing-open-duo' && (
-              <span className="duo-turn-label">
-                第{room.effectiveTurn}庄
-                {room.effectiveTurn === room.totalEffectiveDealerTurns ? ' · 末庄' : ''}
-              </span>
-            )}
-            <div className="round-progress">
-              <span
-                style={{ width: `${(room.effectiveTurn / room.totalEffectiveDealerTurns) * 100}%` }}
-              />
-            </div>
+            {turnBanner}
           </div>
-          <div className={`turn-banner ${canDiscard && enabled ? 'your-turn' : ''}`} role="status">
-            <i />
-            {status.title}
-          </div>
-          {room.lastDiscard && (
+          {latestDiscard && (
             <div className="last-discard-note">
-              最新弃牌 <b>{room.lastDiscard.label}</b>
-              <span>金框标记</span>
+              <span className="last-discard-tile">
+                <MahjongTile tile={latestDiscard} small />
+              </span>
+              最新弃牌 <b>{latestDiscard.label}</b>
             </div>
           )}
           <div className="hand-area">
-            <div className="hand" aria-label="你的手牌">
-              {sortedHand.map((tile) => (
-                <MahjongTile
-                  key={tile.id}
-                  tile={tile}
-                  selected={selected === tile.id}
-                  drawn={tile.id === drawn?.id}
-                  onClick={() => setSelected(selected === tile.id ? '' : tile.id)}
-                  onHover={setHovered}
-                  disabled={!enabled || !room.actions.choices.some((a) => a.tileId === tile.id)}
-                />
-              ))}
+            <div
+              className="hand"
+              aria-label="你的手牌"
+              onPointerDown={(event) => {
+                handPress.current = { x: event.clientX, y: event.clientY, moved: false };
+              }}
+              onPointerMove={(event) => {
+                const start = handPress.current;
+                if (
+                  event.buttons &&
+                  start &&
+                  Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8
+                )
+                  start.moved = true;
+              }}
+              onPointerCancel={() => {
+                if (handPress.current) handPress.current.moved = true;
+              }}
+            >
+              {sortedHand.map((tile) => {
+                const choice = discards.find((action) => action.tileId === tile.id);
+                const isSelected = enabled && selectedTile?.id === tile.id;
+                return (
+                  <MahjongTile
+                    key={tile.id}
+                    tile={tile}
+                    selected={isSelected}
+                    drawn={tile.id === drawn?.id}
+                    onClick={(event) => {
+                      if (!choice || !enabled) return;
+                      if (event.detail === 0) {
+                        setSelected(choice.token);
+                      } else if (!handPress.current?.moved) {
+                        if (isSelected) act(choice);
+                        else setSelected(choice.token);
+                      }
+                    }}
+                    onHover={setHovered}
+                    disabled={!enabled || !choice}
+                  />
+                );
+              })}
             </div>
           </div>
           <div className="action-bar">
-            <span className="action-hint">{status.hint}</span>
+            <span className="action-hint">
+              {selectedTile && enabled
+                ? `${selectedTile.label}已选 · 再点这张牌或按「出牌」`
+                : status.hint}
+            </span>
+            {selectedTile && enabled && (
+              <button type="button" onClick={clearSelection}>
+                取消选择
+              </button>
+            )}
             {canDiscard && (
               <button
                 className="primary discard-action"
-                disabled={!enabled || !discard}
-                onClick={() => discard && act(discard)}
+                disabled={!enabled || !selectedTile}
+                onClick={() => selectedTile && discard && act(discard)}
               >
                 出牌
               </button>
@@ -441,7 +539,8 @@ export function MahjongTable({
               .map((choice) => (
                 <button
                   key={choice.token}
-                  className={`reaction-action ${choice.kind === 'hu' ? 'win-action' : choice.kind === 'pass' ? 'pass-action' : ''}`}
+                  className={choice.kind === 'pass' ? 'pass-action' : undefined}
+                  data-kind={choice.kind}
                   disabled={!enabled}
                   onClick={() => act(choice)}
                 >
@@ -450,7 +549,11 @@ export function MahjongTable({
               ))}
           </div>
           {room.result && hideResult && (
-            <button className="reopen-result" onClick={() => setHideResult(false)}>
+            <button
+              className="reopen-result"
+              ref={reopenResult}
+              onClick={() => setHideResult(false)}
+            >
               查看本局结算 ·{' '}
               {connected && !room.paused
                 ? room.nextHandSeconds === null
@@ -460,10 +563,21 @@ export function MahjongTable({
             </button>
           )}
           {help && (
-            <div className="tile-help" role="dialog" aria-label="牌面说明">
+            <div
+              className="tile-help"
+              role="dialog"
+              aria-label="牌面说明"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  closeHelp();
+                }
+              }}
+            >
               <button
                 className="help-close"
-                onClick={() => setHelp(false)}
+                ref={helpClose}
+                onClick={closeHelp}
                 aria-label="关闭牌面说明"
               >
                 ×
@@ -532,9 +646,22 @@ export function MahjongTable({
             onNextHand={onNextHand}
             onClose={() => setHideResult(true)}
             feedbackId={currentFeedback?.kind === 'result' ? currentFeedback.id : undefined}
+            broadcasts={broadcasts}
           />
         )}
       </div>
+    </>
+  );
+  return (
+    <section
+      className="table table--game"
+      aria-label="麻将桌"
+      ref={viewport}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !event.defaultPrevented) clearSelection();
+      }}
+    >
+      <div className="table-frame">{content}</div>
     </section>
   );
 }

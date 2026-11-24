@@ -44,7 +44,7 @@ describe('hand result summary and snapshots', () => {
       expect(summary(html)).toContain(`胡牌玩家：<strong>玩家${seat}</strong>`);
     const settled = room.tableEvents.find((event) => event.type === 'hand-settled')!;
     for (const { seat, delta } of settled.changes) {
-      const card = html.match(new RegExp(`<div data-seat="${seat}">(.*?)</div>`))![1]!;
+      const card = html.match(new RegExp(`<div data-seat="${seat}"[^>]*>(.*?)</div>`))![1]!;
       expect(card).toContain('本手变化');
       expect(card).toContain(
         `${delta > 0 ? '+' : ''}${delta} 分（${delta > 0 ? '增加' : delta < 0 ? '减少' : '无变化'}）`,

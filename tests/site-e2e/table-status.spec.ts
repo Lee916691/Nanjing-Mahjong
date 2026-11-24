@@ -59,7 +59,7 @@ async function mount(page: Page) {
 
 test('submission waits for confirmation, then follows the authoritative rob-kong window', async ({
   page,
-}) => {
+}, info) => {
   const { control } = await mount(page);
   let release!: () => void;
   control.hold = new Promise<void>((resolve) => {
@@ -71,8 +71,11 @@ test('submission waits for confirmation, then follows the authoritative rob-kong
   await expect(page.getByRole('button', { name: '补杠 7万', exact: true })).toBeDisabled();
   release();
   await expect(page.locator('.turn-banner')).toContainText('玩家0声明补杠 · 等待抢补杠胡响应');
+  await expect(page.locator('.seat-region.response-source')).toHaveAttribute('data-seat', '0');
+  await expect(page.locator('.last-discard-note')).toHaveCount(0);
   await expect(page.locator('.action-hint')).toContainText('等待其他玩家响应');
   await expect(page.locator('.notice')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('rob-kong-desktop.png') });
 });
 
 test('server rejection restores the stage while a lost acknowledgement uses the same command', async ({
@@ -121,9 +124,9 @@ test('pause, reconnect, restored turn and review replace old hints without actio
     if (member) member.name = `${seat}甲乙丙丁戊己庚辛壬癸子丑寅卯辰`;
   });
   await expect(page.locator('.turn-banner')).toContainText('等待下一手确认');
-  await page.getByRole('button', { name: /开始下一把/ }).click();
+  await page.getByRole('button', { name: /确认下一手/ }).click();
   await expect(page.locator('.result-bottom')).toContainText('你已确认 · 1/4');
-  await expect(page.getByRole('button', { name: /已准备/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /你已确认/ })).toBeDisabled();
   const screenshot = testInfo.outputPath('table-status-review.png');
   await page.screenshot({ path: screenshot });
   await testInfo.attach('review with long names', { path: screenshot, contentType: 'image/png' });

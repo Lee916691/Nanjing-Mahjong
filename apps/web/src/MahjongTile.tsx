@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react';
 import type { PublicTableTile, TileView } from '@nanjing-mahjong/shared-types';
 import { tileGlyphs } from './assets/tile-glyphs';
 import { bambooGlyphs } from './assets/bamboo-glyphs';
@@ -48,7 +49,7 @@ export function MahjongTile({
   highlight?: boolean;
   latest?: boolean;
   drawn?: boolean;
-  onClick?: () => void;
+  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   onHover?: (label: string | null) => void;
   disabled?: boolean;
   feedbackId?: number;

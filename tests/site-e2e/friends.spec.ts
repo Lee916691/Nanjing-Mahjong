@@ -13,7 +13,13 @@ test('four friends can join, play, refresh, pause, and reconnect', async ({
   browser,
 }, testInfo) => {
   const contexts = await Promise.all(
-    Array.from({ length: 4 }, () => browser.newContext({ viewport: { width: 1366, height: 768 } })),
+    [false, false, true, true].map((mobile) =>
+      browser.newContext({
+        hasTouch: mobile,
+        isMobile: mobile,
+        viewport: mobile ? { width: 844, height: 390 } : { width: 1366, height: 768 },
+      }),
+    ),
   );
   const pages = await Promise.all(contexts.map((c) => c.newPage()));
   try {
@@ -25,6 +31,8 @@ test('four friends can join, play, refresh, pause, and reconnect', async ({
     await host.screenshot({ path: testInfo.outputPath('lobby.png'), fullPage: true });
     await host.locator('form').getByRole('button', { name: '创建房间', exact: true }).click();
     await expect(host.getByRole('heading', { name: '等朋友，开好局' })).toBeVisible();
+    await expect(host.getByRole('button', { name: '四人开局' })).toBeDisabled();
+    await expect(host.getByRole('status')).toContainText('还需 4 人在线并准备');
     const invite = host.url();
     for (let i = 1; i < 4; i++) {
       await pages[i]!.goto(i === 1 ? '/' : invite);
@@ -39,8 +47,12 @@ test('four friends can join, play, refresh, pause, and reconnect', async ({
     }
     for (const page of pages)
       await page.getByRole('button', { name: '准备好了', exact: true }).click();
+    await expect(host.getByRole('status')).toContainText('四人已准备，可以开局');
     await host.getByRole('button', { name: '四人开局', exact: true }).click();
-    for (const page of pages) await expect(page.getByLabel('麻将桌')).toBeVisible();
+    for (const [seat, page] of pages.entries()) {
+      await expect(page.getByLabel('麻将桌')).toBeVisible();
+      await expect(page.locator('.seat-region--0')).toHaveAttribute('data-seat', String(seat));
+    }
     await host.screenshot({ path: testInfo.outputPath('table.png'), fullPage: true });
     // Advance decisions through the actual user interface without a test-only game endpoint.
     for (let step = 0; step < 8; step++) {

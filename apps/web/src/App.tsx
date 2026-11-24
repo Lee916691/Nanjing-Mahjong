@@ -20,6 +20,8 @@ import { TableHistory } from './TableHistory';
 import { updateTableHistory } from './table-history';
 import type { TableHistoryState } from './table-history';
 import { SoundToggle } from './SoundToggle';
+import { TableBroadcastDelta, TableBroadcastText } from './TableBroadcast';
+import { collectTableBroadcasts, useTableBroadcasts } from './table-broadcasts';
 import {
   collectTableFeedback,
   createTableAudio,
@@ -75,6 +77,7 @@ function openSession() {
 }
 export function App() {
   const [room, setRoom] = useState<RoomView | null>(null);
+  const pageRoot = useRef<HTMLElement>(null);
   const [name, setName] = useState(() => localStorage.getItem('mj_name') ?? '');
   const [roomId, setRoomId] = useState(
     () => new URLSearchParams(location.search).get('room') ?? '',
@@ -89,6 +92,8 @@ export function App() {
   const [pending, setPending] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [roomOptions, setRoomOptions] = useState(false);
+  const roomOptionsPanel = useRef<HTMLElement>(null);
+  const scoreLog = useRef<HTMLDetailsElement>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [away, setAway] = useState(() => sessionStorage.getItem('mj_away') === '1');
   const socketRef = useRef<Socket | null>(null);
@@ -102,6 +107,7 @@ export function App() {
   if (!audio.current) audio.current = createTableAudio(soundMuted);
   const [feedbackQueue, setFeedbackQueue] = useState<TableFeedback[]>([]);
   const feedback = feedbackQueue[0];
+  const { active: broadcasts, setQueue: setBroadcastQueue } = useTableBroadcasts();
   function toggleSound() {
     const next = !soundMuted;
     audio.current?.activate();
@@ -120,6 +126,7 @@ export function App() {
       if (document.visibilityState !== 'visible') {
         audio.current?.clear();
         setFeedbackQueue([]);
+        setBroadcastQueue([]);
       }
     };
     document.addEventListener('pointerdown', activate);
@@ -131,7 +138,7 @@ export function App() {
       document.removeEventListener('visibilitychange', visibility);
       audio.current?.clear();
     };
-  }, []);
+  }, [setBroadcastQueue]);
   const [notifications, setNotifications] = useState<TableNotice[]>([]);
   const [tableHistory, setTableHistory] = useState<TableHistoryState | null>(null);
   const notification = notifications[0];
@@ -176,6 +183,7 @@ export function App() {
           feedbackCursor.current = createNotificationCursor();
           audio.current?.clear();
           setFeedbackQueue([]);
+          setBroadcastQueue([]);
           setNotifications([]);
         });
         socket.on('connect_error', () => setMessage('连接失败，正在重试；请确认游戏服务已启动'));
@@ -191,6 +199,13 @@ export function App() {
           }
           setTableHistory((previous) => updateTableHistory(previous, value));
           const previous = roomRef.current;
+          const livePrevious =
+            feedbackCursor.current.roomId === value.id &&
+            previous?.id === value.id &&
+            previous.revision < value.revision
+              ? previous
+              : null;
+          const newHand = previous?.id === value.id && previous.hand !== value.hand;
           if (
             previous?.id !== value.id ||
             (value.status === 'waiting' &&
@@ -200,14 +215,27 @@ export function App() {
             setNotifications([]);
             audio.current?.clear();
             setFeedbackQueue([]);
+            setBroadcastQueue([]);
+          } else if (newHand) {
+            audio.current?.clear();
+            setFeedbackQueue([]);
+            setBroadcastQueue([]);
           }
           const added = collectTableNotices(notificationCursor.current, value);
           if (added.length) setNotifications((queue) => [...queue, ...added]);
-          const events = collectTableFeedback(feedbackCursor.current, value);
+          const events = collectTableFeedback(feedbackCursor.current, value).filter(
+            (event) => event.hand === value.hand,
+          );
           const visuals = events.flatMap((event) => visualForEvent(event, value) ?? []);
-          if (visuals.length && document.visibilityState === 'visible')
-            setFeedbackQueue((queue) => [...queue, ...visuals]);
-          audio.current?.enqueue(events);
+          if (document.visibilityState === 'visible') {
+            if (visuals.length) setFeedbackQueue((queue) => [...queue, ...visuals]);
+            const cues = collectTableBroadcasts(events, value, livePrevious);
+            if (cues.length) setBroadcastQueue((queue) => [...queue, ...cues]);
+          }
+          audio.current?.enqueue(
+            events,
+            livePrevious?.status === 'playing' && value.status === 'completed',
+          );
           roomRef.current = value;
           setRoom(value);
           setRoomId(value.id);
@@ -222,6 +250,7 @@ export function App() {
           feedbackCursor.current = createNotificationCursor();
           audio.current?.clear();
           setFeedbackQueue([]);
+          setBroadcastQueue([]);
           setNotifications([]);
           roomRef.current = null;
           setRoom(null);
@@ -242,7 +271,7 @@ export function App() {
       socket?.disconnect();
       socketRef.current = null;
     };
-  }, []);
+  }, [setBroadcastQueue]);
   function transmit(event: RoomEvent, cmd: RoomCommand) {
     if (inFlight.current || !connected) return;
     inFlight.current = true;
@@ -283,6 +312,25 @@ export function App() {
   const me = room?.players[room.self];
   const enabled = connected && !pending && !room?.paused;
   const finished = room?.status === 'completed' || room?.status === 'ended';
+  const playing = room?.status === 'playing' && !away;
+  const duo = room?.ruleSetId === 'nanjing-open-duo';
+  const seatsNeeded = room?.players.filter((player) => !player?.connected || !player.ready).length;
+  useEffect(() => {
+    const viewport = pageRoot.current?.closest('.app-viewport--touch');
+    if (!playing && viewport && document.fullscreenElement === viewport)
+      void document.exitFullscreen().catch(() => {});
+  }, [playing]);
+  useEffect(() => {
+    pageRoot.current?.closest('.app-viewport--touch .app-scroll')?.scrollTo(0, 0);
+  }, [room?.id, room?.status, away, page]);
+  useEffect(() => {
+    if (!playing || !roomOptions) return;
+    const trigger = document.activeElement;
+    roomOptionsPanel.current?.focus();
+    return () => {
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+    };
+  }, [playing, roomOptions]);
   async function share() {
     const url = new URL(location.href);
     url.search = `?room=${room!.id}`;
@@ -293,14 +341,16 @@ export function App() {
       setMessage('请复制地址栏中的房间链接发给朋友');
     }
   }
+  async function copyRoomId(id: string) {
+    try {
+      await navigator.clipboard.writeText(id);
+      setMessage('房间号已复制');
+    } catch {
+      setMessage('房间号：' + id);
+    }
+  }
   return (
-    <main
-      className={
-        room?.status === 'playing' && !away
-          ? `game-shell${room.ruleSetId === 'nanjing-open-duo' ? ' game-shell--duo' : ''}`
-          : 'shell'
-      }
-    >
+    <main ref={pageRoot} className={playing ? 'game-shell' : 'shell'}>
       <header className="header">
         <a
           href="/"
@@ -516,70 +566,52 @@ export function App() {
             <button className="primary" disabled={!connected || pending || !name.trim()}>
               {pending ? '正在入座…' : page === 'join' ? '加入房间' : '创建房间'}
             </button>
-            <p className="muted">
-              电脑浏览器体验最佳。同一浏览器刷新可恢复座位。复制房间链接即可邀请朋友。
-            </p>
+            <p className="muted">同一浏览器刷新可恢复座位。复制房间链接即可邀请朋友。</p>
           </form>
         </section>
       ) : (
         <>
-          <section className="room-bar">
-            <div>
-              <span className="eyebrow">
-                好友房 · {room.id} · {roomModeName(room)}
-              </span>
-              <h2>
-                {room.status === 'waiting'
-                  ? '等朋友，开好局'
-                  : finished
-                    ? room.status === 'ended'
+          {!playing && (
+            <section className="room-bar">
+              <div>
+                <span className="eyebrow">
+                  好友房 · {room.id} · {roomModeName(room)}
+                </span>
+                <h2>
+                  {room.status === 'waiting'
+                    ? '等朋友，开好局'
+                    : room.status === 'ended'
                       ? '本将已提前结束'
-                      : '一将圆满结束'
-                    : `第 ${room.hand} 手 · 第 ${room.effectiveTurn} / ${room.totalEffectiveDealerTurns} 有效庄次`}
-              </h2>
-            </div>
-            <div className="buttons">
-              <button
-                onClick={() =>
-                  void navigator.clipboard.writeText(room.id).then(
-                    () => setMessage('房间号已复制'),
-                    () => setMessage('房间号：' + room.id),
-                  )
-                }
-              >
-                复制房间号
-              </button>
-              <button onClick={() => void share()}>复制邀请链接</button>
-              <button className="room-options-trigger" onClick={() => setRoomOptions(true)}>
-                房间选项
-              </button>
-              {room.status === 'playing' && (
-                <button className="quiet" onClick={() => setConfirmEnd(true)}>
-                  提前结束
+                      : '一将圆满结束'}
+                </h2>
+              </div>
+              <div className="buttons">
+                <button onClick={() => void copyRoomId(room.id)}>复制房间号</button>
+                <button
+                  className={room.status === 'waiting' ? 'primary' : undefined}
+                  onClick={() => void share()}
+                >
+                  复制邀请链接
                 </button>
-              )}
-              {room.status !== 'playing' && (
+                <button className="room-options-trigger" onClick={() => setRoomOptions(true)}>
+                  房间选项
+                </button>
                 <button onClick={() => command('room:leave')} disabled={!connected || pending}>
                   离开房间
                 </button>
-              )}
-            </div>
-          </section>
+              </div>
+            </section>
+          )}
           {room.status === 'waiting' ? (
             <section className="waiting">
-              <div
-                className={
-                  room.ruleSetId === 'nanjing-open-duo' ? 'seat-grid seat-grid--duo' : 'seat-grid'
-                }
-              >
+              <div className={duo ? 'seat-grid seat-grid--duo' : 'seat-grid'}>
                 {room.players.map((player, i) => (
-                  <article className={'seat-card ' + (i === room.self ? 'you' : '')} key={i}>
+                  <article
+                    className={`seat-card${i === room.self ? ' you' : ''}${player?.connected && player.ready ? ' seat-ready' : ''}`}
+                    key={i}
+                  >
                     <span className="seat-wind">
-                      {room.ruleSetId === 'nanjing-open-duo'
-                        ? i === room.self
-                          ? '你'
-                          : '对手'
-                        : seats[i]}
+                      {duo ? (i === room.self ? '你' : '对手') : seats[i]}
                     </span>
                     <h3>{player?.name ?? '虚位以待'}</h3>
                     <p>
@@ -608,17 +640,25 @@ export function App() {
                 </button>
                 {room.self === room.host && (
                   <button
-                    disabled={!enabled || room.players.some((p) => !p?.connected || !p.ready)}
+                    disabled={!enabled || Boolean(seatsNeeded)}
                     onClick={() => command('room:start')}
                   >
-                    {room.ruleSetId === 'nanjing-open-duo' ? '双人' : '四人'}开局
+                    {duo ? '双人' : '四人'}开局
                   </button>
                 )}
               </div>
-              <p className="muted centered">
-                {room.ruleSetId === 'nanjing-open-duo' ? '两人' : '四人'}
-                在线并准备后，由房主开局。开局庄家随机，分数从 1000 开始。
-              </p>
+              {room.self === room.host ? (
+                <p className="muted centered" role="status">
+                  {seatsNeeded
+                    ? `还需 ${seatsNeeded} 人在线并准备`
+                    : `${duo ? '两人' : '四人'}已准备，可以开局`}
+                </p>
+              ) : (
+                <p className="muted centered">
+                  {duo ? '两人' : '四人'}
+                  在线并准备后，由房主开局。开局庄家随机，分数从 1000 开始。
+                </p>
+              )}
             </section>
           ) : (
             <>
@@ -642,26 +682,35 @@ export function App() {
                       className={feedback?.kind === 'result' ? 'feedback-target' : undefined}
                       data-feedback-id={feedback?.kind === 'result' ? feedback.id : undefined}
                     >
-                      本将积分
+                      {room.status === 'ended' ? '牌局提前结束' : '本将结束'}
                     </span>
                   </h2>
+                  <TableBroadcastText cue={broadcasts.find((cue) => cue.seat === undefined)} />
                   <div className="ranking">
                     {room.players
                       .filter((p) => p !== null)
                       .sort((a, b) => b.score - a.score)
-                      .map((p) => (
-                        <div key={p.seat}>
-                          <span>
-                            第 {1 + room.players.filter((o) => o && o.score > p.score).length} 名
-                          </span>
-                          <strong>{p.name}</strong>
-                          <b>{p.score}</b>
-                          <small>
-                            {p.score - 1000 >= 0 ? '+' : ''}
-                            {p.score - 1000}
-                          </small>
-                        </div>
-                      ))}
+                      .map((p) => {
+                        const rank = 1 + room.players.filter((o) => o && o.score > p.score).length;
+                        return (
+                          <div key={p.seat} data-rank={rank}>
+                            <span>第 {rank} 名</span>
+                            <strong>{p.name}</strong>
+                            <b>{p.score}</b>
+                            <small>
+                              {p.score - 1000 >= 0 ? '+' : ''}
+                              {p.score - 1000}
+                            </small>
+                            <TableBroadcastText
+                              cue={broadcasts.find((cue) => cue.seat === p.seat)}
+                            />
+                            <TableBroadcastDelta
+                              cue={broadcasts.find((cue) => cue.changes)}
+                              seat={p.seat}
+                            />
+                          </div>
+                        );
+                      })}
                   </div>
                   {room.scores.some((score) => score.hand === room.hand) && (
                     <section className="final-hand-details">
@@ -694,6 +743,7 @@ export function App() {
                   soundMuted={soundMuted}
                   onToggleSound={toggleSound}
                   feedback={notificationsBlocked ? undefined : feedback}
+                  broadcasts={broadcasts}
                   history={tableHistory}
                   notification={notificationsBlocked ? undefined : notification}
                   key={`${room.id}-${room.hand}`}
@@ -707,7 +757,7 @@ export function App() {
                   onNextHand={() => command('room:next-ready', { token: room.nextHandToken })}
                 />
               )}
-              <details className="score-log">
+              <details className="score-log" ref={scoreLog}>
                 <summary>结算明细 · 最近 {room.scores.length} 项</summary>
                 {[...room.scores].reverse().map((s, i) => (
                   <ScoreDetails
@@ -731,7 +781,12 @@ export function App() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="room-options-title"
+            tabIndex={-1}
+            ref={roomOptionsPanel}
             onClick={(e) => e.stopPropagation()}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setRoomOptions(false);
+            }}
           >
             <h2 id="room-options-title">房间选项</h2>
             <p>
@@ -740,6 +795,17 @@ export function App() {
             </p>
             <div className="room-option-list">
               <button onClick={() => void share()}>复制邀请链接</button>
+              {playing && <button onClick={() => void copyRoomId(room.id)}>复制房间号</button>}
+              {playing && (
+                <button
+                  onClick={() => {
+                    if (scoreLog.current) scoreLog.current.open = true;
+                    setRoomOptions(false);
+                  }}
+                >
+                  查看结算明细
+                </button>
+              )}
               {room.status === 'playing' && (
                 <button
                   className="danger"
@@ -782,7 +848,7 @@ export function App() {
             aria-labelledby="leave-title"
           >
             <h2 id="leave-title">暂离房间？</h2>
-            <p>你将返回大厅，座位和牌局保留。其他三位玩家需要等待你回来，或提前结束本将。</p>
+            <p>你将返回大厅，座位和牌局保留。其他玩家需要等待你回来，或提前结束本将。</p>
             <div className="buttons">
               <button onClick={() => setConfirmLeave(false)}>继续打牌</button>
               <button
