@@ -1,17 +1,59 @@
 import { MahjongTile } from './MahjongTile';
 import type { PlayerGameView, PublicScoreLine, RoomRuleSetId } from '@nanjing-mahjong/shared-types';
 
+export function WinningHand({ hand }: { hand: NonNullable<PublicScoreLine['winningHand']> }) {
+  return (
+    <section className="winning-hand" aria-label="胡牌牌面">
+      <div className="winning-rack">
+        <div className="winning-group">
+          {hand.concealed.map((tile, index) => (
+            <MahjongTile key={index} tile={tile} small />
+          ))}
+        </div>
+        <div className="winning-tile">
+          <span>胡张</span>
+          <MahjongTile tile={hand.winningTile} small highlight />
+        </div>
+      </div>
+      {hand.melds.length > 0 && (
+        <div className="winning-rack">
+          <span className="rack-label">副露</span>
+          {hand.melds.map((meld, i) => (
+            <div className="winning-group meld-group" key={i}>
+              {meld.tiles.map((tile, index) => (
+                <MahjongTile key={index} tile={tile} small />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+      {hand.flowers.length > 0 && (
+        <div className="winning-rack">
+          <span className="rack-label">花牌</span>
+          <div className="winning-group">
+            {hand.flowers.map((tile, index) => (
+              <MahjongTile key={index} tile={tile} small />
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function ScoreDetails({
   score,
   players,
   readable,
   showHand = false,
+  showWinningHand = true,
   ruleSetId = 'nanjing-open',
 }: {
   score: PublicScoreLine;
   players: (PlayerGameView | null)[];
   readable: (value: string) => string;
   showHand?: boolean;
+  showWinningHand?: boolean;
   ruleSetId?: RoomRuleSetId;
 }) {
   const calculation = score.calculation;
@@ -33,43 +75,7 @@ export function ScoreDetails({
           {ruleSetId === 'nanjing-open-duo' ? '一' : '三'}份付款。
         </p>
       )}
-      {score.winningHand && (
-        <section className="winning-hand" aria-label="胡牌牌面">
-          <div className="winning-rack">
-            <div className="winning-group">
-              {score.winningHand.concealed.map((tile, index) => (
-                <MahjongTile key={index} tile={tile} small />
-              ))}
-            </div>
-            <div className="winning-tile">
-              <span>胡张</span>
-              <MahjongTile tile={score.winningHand.winningTile} small highlight />
-            </div>
-          </div>
-          {score.winningHand.melds.length > 0 && (
-            <div className="winning-rack">
-              <span className="rack-label">副露</span>
-              {score.winningHand.melds.map((meld, i) => (
-                <div className="winning-group meld-group" key={i}>
-                  {meld.tiles.map((tile, index) => (
-                    <MahjongTile key={index} tile={tile} small />
-                  ))}
-                </div>
-              ))}
-            </div>
-          )}
-          {score.winningHand.flowers.length > 0 && (
-            <div className="winning-rack">
-              <span className="rack-label">花牌</span>
-              <div className="winning-group">
-                {score.winningHand.flowers.map((tile, index) => (
-                  <MahjongTile key={index} tile={tile} small />
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-      )}
+      {showWinningHand && score.winningHand && <WinningHand hand={score.winningHand} />}
       {calculation ? (
         <div className="score-calculation">
           <div className="score-terms">

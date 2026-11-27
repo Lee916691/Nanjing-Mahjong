@@ -16,6 +16,7 @@ test('two friends create a fixed two-seat room, play, refresh and resume', async
   try {
     const [host, opponent, third] = pages;
     await host!.goto('/');
+    await host!.getByRole('button', { name: '创建房间', exact: true }).click();
     await host!.getByLabel('玩法模式').selectOption('nanjing-open-duo');
     await host!.getByLabel('你的昵称').fill('双人房主');
     await host!.getByLabel('自定义房间号（可选）').fill(String(Date.now()).slice(-12));
@@ -33,7 +34,6 @@ test('two friends create a fixed two-seat room, play, refresh and resume', async
     await expect(third!.getByRole('status')).toContainText('房间已满');
     for (const page of [host!, opponent!])
       await page.getByRole('button', { name: '准备好了', exact: true }).click();
-    await host!.getByRole('button', { name: '双人开局', exact: true }).click();
     for (const page of [host!, opponent!]) {
       await expect(page.getByLabel('麻将桌')).toBeVisible();
       await expect(page.locator('.seat-region')).toHaveCount(2);
@@ -41,7 +41,10 @@ test('two friends create a fixed two-seat room, play, refresh and resume', async
       await expect(
         page.locator('.seat-region--1, .seat-region--3, .river--1, .river--3'),
       ).toHaveCount(0);
-      await expect(page.locator('.table-progress')).toContainText('第1/8庄');
+      await expect(page.locator('.table--jinling .jinling-title h2')).toHaveText('双人敞开头');
+      await expect(page.locator('.jinling-title small')).toContainText('第 1 圈 · 第 1 / 8 庄');
+      await expect(page.locator('.opponent-hand .tile-back').first()).toBeVisible();
+      await expect(page.locator('.jinling-wind')).toHaveText(['对手', '你']);
     }
     await expect(opponent!.locator('.app-viewport--touch .game-shell')).toBeVisible();
     for (let step = 0; step < 8; step++) {
@@ -92,7 +95,6 @@ test('two friends create a fixed two-seat room, play, refresh and resume', async
     await expect(host!.locator('.final-panel')).toBeVisible();
     await host!.getByRole('button', { name: '再来一将', exact: true }).click();
     await expect(host!.locator('.seat-card')).toHaveCount(2);
-    await expect(host!.getByRole('button', { name: '双人开局', exact: true })).toBeVisible();
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }
@@ -153,6 +155,8 @@ test('legal two-player fixtures continue the eighth turn, then finish with two c
       for (const page of pages) {
         await expect(page.getByRole('dialog')).toBeVisible();
         await expect(page.locator('.hand-deltas > div')).toHaveCount(2);
+        await expect(page.locator('.result-winner .winning-tile')).toBeVisible();
+        await expect(page.locator('.hand-score-details')).not.toHaveAttribute('open');
         await page.locator('.hand-score-details > summary').click();
         await expect(
           page.getByRole('dialog').getByText('自摸加花 2 花', { exact: true }),

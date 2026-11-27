@@ -37,32 +37,31 @@ export function tableStatus(
   }
   if (room.phase === 'waiting-for-reaction') {
     const window = room.responseWindow;
-    const trigger = window ? name(window.actorSeat) : '';
-    return {
-      title:
-        window?.source === 'bu-gang'
-          ? `${trigger}声明补杠 · 等待抢补杠胡响应`
-          : window?.source === 'discard'
-            ? `${trigger}已出${room.lastDiscard?.label ?? '牌'} · 等待弃牌响应`
-            : '等待牌桌响应',
-      hint: room.actions.choices.length ? '请选择响应操作' : '等待其他玩家响应，由服务端统一裁决',
-    };
+    const canRespond = room.actions.choices.length > 0;
+    if (window?.source === 'bu-gang')
+      return {
+        title: `${name(window.actorSeat)}声明补杠 · 等待抢补杠胡响应`,
+        hint: canRespond ? '请选择响应操作' : '等待其他玩家响应，由服务端统一裁决',
+      };
+    return { title: canRespond ? '请选择响应操作' : '', hint: '' };
   }
   if (room.phase === 'waiting-for-di-hu-decision')
     return {
       title: '开局确认中',
       hint: room.actions.choices.length ? '请选择报地胡或不报' : '等待开局确认完成',
     };
-  if (room.phase === 'waiting-for-draw')
-    return { title: '服务端正在处理摸牌', hint: '请等待最新牌局状态' };
-  if (room.phase === 'waiting-for-discard' && room.current !== null)
-    return room.current === room.self
-      ? {
-          title: '轮到你出牌',
-          hint: room.actions.choices.some((choice) => choice.kind === 'discard')
-            ? '请选出一张手牌，或选择其他合法操作'
-            : '请选择当前合法操作',
-        }
-      : { title: `等待 ${name(room.current)} 出牌`, hint: '请等待当前玩家完成操作' };
+  if (room.phase === 'waiting-for-discard') {
+    if (room.current === room.self && room.actions.choices.length)
+      return {
+        title: '轮到你出牌',
+        hint: room.actions.choices.some((choice) => choice.kind === 'discard')
+          ? '请选出一张手牌，或选择其他合法操作'
+          : '请选择当前合法操作',
+      };
+    if (room.practice && room.current !== null && room.current !== room.self)
+      return { title: `${name(room.current)}行牌中`, hint: '' };
+    return { title: '', hint: '' };
+  }
+  if (room.phase === 'waiting-for-draw') return { title: '', hint: '' };
   return { title: '正在同步牌局状态', hint: '请等待服务端更新' };
 }

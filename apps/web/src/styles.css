@@ -144,94 +144,15 @@ a {
 .connection.online {
   color: #397954;
 }
-.landing {
-  display: grid;
-  grid-template-columns: 1.25fr 1fr;
-  gap: 90px;
-  align-items: center;
-  min-height: 650px;
-  max-width: 1100px;
-  margin: auto;
-}
 .eyebrow {
   font-size: 12px;
   letter-spacing: 2px;
   color: #798770;
 }
-.intro h1 {
-  font-family: 'Noto Serif SC', SimSun, serif;
-  font-size: 72px;
-  line-height: 1.18;
-  letter-spacing: 5px;
-  font-weight: 500;
-  margin: 24px 0;
-}
-.intro p {
-  color: #7b8577;
-  font-size: 14px;
-  line-height: 2;
-}
-.sample-tiles {
-  display: flex;
-  gap: 8px;
-  margin: 27px 0;
-}
-.features {
-  display: flex;
-  gap: 23px;
-  font-size: 12px;
-  color: #72816b;
-}
-.entry-card {
-  padding: 36px;
-  background: #fffdf6;
-  border: 1px solid #e0e2d5;
-  border-radius: 14px;
-  box-shadow: 0 16px 45px #233d3110;
-}
-.entry-card h2 {
-  font-size: 26px;
-  font-weight: 500;
-  margin: 14px 0 30px;
-}
-.entry-card label {
-  display: block;
-  font-size: 13px;
-  margin-bottom: 10px;
-}
-.entry-card input,
-.entry-card select {
-  width: 100%;
-  padding: 14px;
-  border: 1px solid #d7ddcf;
-  background: #fbfbf5;
-  border-radius: 7px;
-  outline-color: #508166;
-}
-.entry-card select {
-  font: inherit;
-  margin-bottom: 16px;
-}
-.entry-card button {
-  width: 100%;
-  margin-top: 18px;
-}
 .muted {
   color: #81907b;
   font-size: 12px;
   line-height: 1.8;
-}
-.entry-card .muted {
-  margin-top: 24px;
-}
-.notice,
-.pause-banner {
-  padding: 13px 18px;
-  background: #fff0cf;
-  border: 1px solid #ecd4a0;
-  border-radius: 8px;
-  margin: 12px 0;
-  font-size: 14px;
 }
 .notice button {
   margin-left: 12px;
@@ -385,97 +306,16 @@ footer {
   .room-bar {
     padding: 12px 0;
   }
-  .landing {
-    min-height: 590px;
-  }
-  .intro h1 {
-    font-size: 64px;
-  }
 }
 @container app-screen (max-width: 900px) {
-  .landing {
-    grid-template-columns: 1fr;
-    gap: 25px;
-    padding: 30px 0;
-  }
-  .intro h1 {
-    font-size: 44px;
-  }
   .seat-grid {
     grid-template-columns: repeat(2, 1fr);
   }
   .room-bar {
     gap: 15px;
   }
-  .features {
-    gap: 12px;
-  }
-  .entry-card {
-    padding: 25px;
-  }
 }
 
-/* Lobby navigation and settlement racks */
-.lobby-nav {
-  display: flex;
-  gap: 6px;
-  padding: 6px;
-  border: 1px solid #ffffff20;
-  border-radius: 16px;
-  background: #ffffff08;
-}
-.lobby-nav button {
-  border: 0;
-  background: transparent;
-  color: #b7cbc3;
-  padding: 11px 20px;
-  border-radius: 11px;
-}
-.lobby-nav button[aria-current='page'] {
-  background: #e9dfc8;
-  color: #163c32;
-  box-shadow: 0 3px 12px #0002;
-}
-.entry-hint {
-  font-size: 14px;
-  color: #a9beb4;
-  margin: 8px 0 20px;
-}
-.guide-panel {
-  padding: 44px 0;
-}
-.guide-panel h1 {
-  font-size: clamp(28px, 4cqw, 44px);
-  margin: 14px 0 30px;
-}
-.guide-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 20px;
-  margin-bottom: 28px;
-}
-.guide-grid article {
-  padding: 28px;
-  background: #ffffff08;
-  border: 1px solid #ffffff18;
-  border-radius: 20px;
-}
-.guide-grid b {
-  color: #d9c69d;
-  font-size: 14px;
-}
-.guide-grid h2 {
-  font-size: 22px;
-}
-.guide-grid p {
-  color: #b7cbc3;
-  line-height: 1.85;
-}
-.winning-hand {
-  padding: 18px 0;
-  border-bottom: 1px solid #ffffff18;
-  margin-bottom: 16px;
-}
 .winning-rack {
   display: flex;
   align-items: end;
@@ -514,50 +354,8 @@ footer {
     flex-wrap: wrap;
     gap: 18px;
   }
-  .lobby-nav {
-    order: 3;
-    width: 100%;
-  }
-  .lobby-nav button {
-    flex: 1;
-    padding: 10px;
-  }
-  .guide-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
-.lobby-nav {
-  border-color: #d8dfd5;
-  background: #e9ede4;
-}
-.lobby-nav button {
-  color: #506c5f;
-}
-.lobby-nav button[aria-current='page'] {
-  background: #245c47;
-  color: #fff8e7;
-}
-.entry-hint,
-.guide-grid p,
-.rack-label {
-  color: #5f7668;
-}
-.entry-card label:not(:first-child) {
-  margin-top: 20px;
-  font-size: 14px;
-}
-.guide-grid article {
-  background: #fffdf6;
-  border-color: #dce1d5;
-  box-shadow: 0 8px 24px #233d3108;
-}
-.guide-grid b {
-  color: #8c6b32;
-}
-.winning-hand {
-  border-color: #dce1d5;
-}
 .winning-tile {
   color: #8c6b32;
 }

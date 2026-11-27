@@ -5,9 +5,12 @@ import {
   advance,
   choices,
   newRoom,
+  newPracticeRoom,
   nextHand,
   paused,
   start,
+  startWhenReady,
+  tickPractice,
 } from '../apps/server/src/table.js';
 import type { RoomCommand, RoomEvent } from '@nanjing-mahjong/shared-types';
 import type { CloudRoom } from './store.js';
@@ -42,9 +45,15 @@ export function parseCommand(raw: unknown, event?: RoomEvent): RoomCommand {
   const v = raw as Record<string, unknown>;
   if (
     Object.keys(v).some(
-      (k) => !['commandId', 'roomId', 'name', 'ready', 'token', 'ruleSetId'].includes(k),
+      (k) =>
+        !['commandId', 'roomId', 'name', 'ready', 'token', 'ruleSetId', 'practice'].includes(k),
     ) ||
     (Object.hasOwn(v, 'ruleSetId') && (event !== 'room:create' || !isRuleSetId(v.ruleSetId))) ||
+    (Object.hasOwn(v, 'practice') &&
+      (event !== 'room:create' ||
+        v.practice !== true ||
+        v.roomId !== undefined ||
+        (v.ruleSetId !== undefined && v.ruleSetId !== 'nanjing-open'))) ||
     typeof v.commandId !== 'string' ||
     !/^[\w-]{8,80}$/.test(v.commandId) ||
     (v.roomId !== undefined &&
@@ -61,9 +70,10 @@ export function createRoom(
   session: string,
   name: string,
   ruleSetId: RuleSetId = 'nanjing-open',
+  practice?: true,
 ): CloudRoom {
   return {
-    ...newRoom(session, name, ruleSetId),
+    ...(practice ? newPracticeRoom(session, name) : newRoom(session, name, ruleSetId)),
     cloudFormat: 1,
     secret: randomBytes(32).toString('hex'),
     clockAt: null,
@@ -72,6 +82,7 @@ export function createRoom(
 }
 /** Clock is driven by authenticated polls; an offline interval can never consume review time. */
 export function tick(room: CloudRoom, online: Set<string>, now: number, waking = false): boolean {
+  if (tickPractice(room, online, now)) return true;
   if (room.status !== 'playing' || room.remainingMs === null || paused(room, online)) {
     if (room.clockAt === null) return false;
     room.clockAt = null;
@@ -100,10 +111,12 @@ export function execute(
   online: Set<string>,
 ): { left: boolean; disconnect: boolean } {
   if (Object.hasOwn(cmd, 'ruleSetId')) fail('BAD_REQUEST', '房间玩法只能在创建时选择');
+  if (Object.hasOwn(cmd, 'practice')) fail('BAD_REQUEST', '练习只能在创建时选择');
   let seat = room.members.findIndex((m) => m?.session === session),
     privateOnly = false;
   if (event === 'room:join') {
     if (seat < 0) {
+      if (room.practice) fail('ROOM_NOT_FOUND', '房间不存在', 404);
       if (room.status !== 'waiting') fail('STARTED', '牌局已开始，不能替换玩家');
       seat = room.members.findIndex((m) => !m);
       if (seat < 0) fail('ROOM_FULL', '房间已满');
@@ -115,7 +128,7 @@ export function execute(
     if (event === 'room:leave') {
       if (room.status === 'playing') return { left: false, disconnect: true };
       room.members[seat] = null;
-      if (room.host === seat)
+      if (room.host === seat && !room.practice)
         room.host =
           room.members
             .map((m, i) => ({ m, i }))
@@ -128,14 +141,11 @@ export function execute(
       if (room.status !== 'waiting' || typeof cmd.ready !== 'boolean')
         fail('INVALID_STATE', '当前不能准备');
       room.members[seat]!.ready = cmd.ready!;
+      if (startWhenReady(room, online)) room.clockAt = null;
     } else if (event === 'room:start') {
       if (room.host !== seat) fail('FORBIDDEN', '只有房主可以开始', 403);
-      if (
-        room.status !== 'waiting' ||
-        room.members.some((m) => !m?.ready || !online.has(m.session))
-      )
+      if (!startWhenReady(room, online))
         fail('NOT_READY', `需要${room.members.length === 2 ? '两' : '四'}人在线并准备`);
-      start(room);
       room.clockAt = null;
     } else if (event === 'room:next-ready') {
       try {
@@ -163,9 +173,11 @@ export function execute(
       room.remainingMs = null;
       room.clockAt = null;
       room.epoch++;
-      room.members.forEach((m) => {
-        if (m) m.ready = false;
-      });
+      if (room.practice) start(room);
+      else
+        room.members.forEach((m) => {
+          if (m) m.ready = false;
+        });
     } else if (event === 'game:action') {
       if (paused(room, online)) fail('PAUSED', '有玩家掉线，等待重连');
       const choice = choices(room, seat, room.secret).find((c) => c.view.token === cmd.token);

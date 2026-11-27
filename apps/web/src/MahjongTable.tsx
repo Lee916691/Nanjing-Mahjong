@@ -1,5 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ActionChoice, PlayerGameView, RoomView } from '@nanjing-mahjong/shared-types';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
+import type {
+  ActionChoice,
+  PlayerGameView,
+  PublicScoreLine,
+  RoomView,
+} from '@nanjing-mahjong/shared-types';
 import { MahjongTile } from './MahjongTile';
 import { HandResult } from './HandResult';
 import { tableStatus } from './table-status';
@@ -8,10 +14,12 @@ import type { TableNotice } from './table-notifications';
 import { TableHistory } from './TableHistory';
 import type { TableHistoryState } from './table-history';
 import { SoundToggle } from './SoundToggle';
+import { latestDiscardTile } from './table-feedback';
 import type { TableFeedback } from './table-feedback';
 import type { TableBroadcast } from './table-broadcasts';
 import { TableBroadcastDelta, TableBroadcastText } from './TableBroadcast';
-import { relativeSeat } from './room-mode';
+import { relativeSeat, roomModeName } from './room-mode';
+import jinlingArt from './assets/jinling-table.svg?url&no-inline';
 
 const winds = ['东', '南', '西', '北'];
 const meldNames: Record<string, string> = {
@@ -36,20 +44,32 @@ function Meld({
   const other = meld.tiles.filter((_, index) => index !== meld.claimedTileIndex);
   const from =
     meld.fromSeat === undefined ? 0 : playerCount === 2 ? 2 : (meld.fromSeat - seat + 4) % 4;
-  const claimPosition = from === 3 ? 0 : from === 2 ? 1 : 2;
-  const upgrade = meld.kind === 'bu-gang' && claimed ? other.pop() : undefined;
-  const content = other.map((t) => ({ tile: t, called: false }));
-  if (claimed)
-    content.splice(Math.min(claimPosition, content.length), 0, { tile: claimed, called: true });
+  const calls = claimed && from !== 0;
+  const upgrade = meld.kind === 'bu-gang' && calls ? other.pop() : undefined;
+  const content = (calls ? other : meld.tiles).map((tile) => ({ tile, called: false }));
+  if (calls) {
+    const claimPosition = [0, meld.kind === 'ming-gang' ? 3 : 2, 1, 0][from]!;
+    content.splice(claimPosition, 0, { tile: claimed, called: true });
+  }
+  const reserveUpgrade = calls && (meld.kind === 'peng' || upgrade);
+  const upgradeSlot = reserveUpgrade && (
+    <span className="meld-slot meld-extra" aria-hidden={!upgrade}>
+      {upgrade && <MahjongTile tile={upgrade} small highlight={matching === upgrade.label} />}
+    </span>
+  );
+  const source = calls && (playerCount === 2 ? '对手' : `${winds[meld.fromSeat!]}位`);
   return (
     <div
       className="meld"
+      data-meld-kind={meld.kind}
+      data-source={calls ? from : undefined}
       aria-label={
         meld.kind === 'an-gang'
           ? `暗杠 ${meld.tiles[0]?.label ?? ''}`
-          : (meldNames[meld.kind] ?? meld.kind)
+          : `${meldNames[meld.kind] ?? meld.kind}${source ? `，来自${source}` : ''}`
       }
     >
+      {from === 1 && upgradeSlot}
       {content.map(({ tile, called }, index) => (
         <span className={called ? 'meld-slot called' : 'meld-slot'} key={index}>
           {meld.kind === 'an-gang' && (index === 0 || index === content.length - 1) ? (
@@ -57,13 +77,9 @@ function Meld({
           ) : (
             <MahjongTile tile={tile} small highlight={matching === tile.label} />
           )}
-          {called && upgrade && (
-            <span className="added-kong">
-              <MahjongTile tile={upgrade} small highlight={matching === upgrade.label} />
-            </span>
-          )}
         </span>
       ))}
+      {from !== 1 && upgradeSlot}
     </div>
   );
 }
@@ -80,28 +96,26 @@ function PlayerOpen({
 }) {
   return (
     <div className="player-open" aria-label={`${player.name}的公开牌区`}>
-      <div className="owned-flowers">
-        <span className="owned-label">
-          花牌 <b>{player.flowers.length}</b>
-        </span>
-        <div className="flower-tiles">
-          {player.flowers.length ? (
-            player.flowers.map((tile, index) => <MahjongTile key={index} tile={tile} small />)
-          ) : (
-            <span className="open-empty">暂无花牌</span>
-          )}
+      {player.flowers.length > 0 && (
+        <div className="owned-flowers" role="group" aria-label="花牌">
+          <div className="flower-tiles">
+            {player.flowers.map((tile, index) => (
+              <span className="meld-slot" key={index}>
+                <MahjongTile tile={tile} small />
+              </span>
+            ))}
+          </div>
         </div>
-      </div>
-      <div className="owned-melds">
-        <span className="owned-label">碰 / 杠</span>
-        <div
-          className={`meld-zone ${feedback?.kind === 'meld' && feedback.seat === player.seat ? 'feedback-target' : ''}`}
-          data-feedback-id={
-            feedback?.kind === 'meld' && feedback.seat === player.seat ? feedback.id : undefined
-          }
-        >
-          {player.melds.length ? (
-            player.melds.map((meld, i) => (
+      )}
+      {player.melds.length > 0 && (
+        <div className="owned-melds">
+          <div
+            className={`meld-zone ${feedback?.kind === 'meld' && feedback.seat === player.seat ? 'feedback-target' : ''}`}
+            data-feedback-id={
+              feedback?.kind === 'meld' && feedback.seat === player.seat ? feedback.id : undefined
+            }
+          >
+            {player.melds.map((meld, i) => (
               <Meld
                 key={i}
                 meld={meld}
@@ -109,12 +123,10 @@ function PlayerOpen({
                 matching={matching}
                 playerCount={playerCount}
               />
-            ))
-          ) : (
-            <span className="open-empty">暂无副露</span>
-          )}
+            ))}
+          </div>
         </div>
-      </div>
+      )}
       {player.rack && (
         <div className="rack-marker">
           <span>架牌</span>
@@ -124,10 +136,71 @@ function PlayerOpen({
     </div>
   );
 }
+function StandingHand({ player, relative }: { player: PlayerGameView; relative: number }) {
+  const across = relative === 2;
+  const shape = across ? 'across' : 'side';
+  const drawn = player.hasDrawnTile === true && player.handCount > 0;
+  const regular = player.handCount - Number(drawn);
+  const pitch = across ? 20 : 16;
+  const positions = Array.from({ length: player.handCount }, (_, index) => {
+    const isDraw = drawn && index === regular;
+    const distance = (index - (regular - 1) / 2 + (isDraw ? 0.9 : 0)) * pitch;
+    const x = across ? -distance : (-7 * distance) / pitch;
+    const y = across ? 0 : relative === 1 ? -distance : distance;
+    return {
+      index,
+      isDraw,
+      transform: `translate(${x} ${y})${relative === 1 ? ' scale(-1 1)' : ''}`,
+    };
+  });
+  if (relative === 1 || across) positions.reverse();
+  return (
+    <svg
+      className="opponent-hand standing-hand"
+      viewBox={across ? '-200 -34 400 42' : '-90 -175 180 350'}
+      role="img"
+      aria-label={`${player.name}有 ${player.handCount} 张手牌${drawn ? '，含新摸牌' : ''}`}
+    >
+      <g className="standing-feet" aria-hidden="true">
+        {positions.map(({ index, transform }) => (
+          <use key={index} href={`${jinlingArt}#foot-${shape}`} transform={transform} />
+        ))}
+      </g>
+      {positions.map(({ index, isDraw, transform }) => (
+        <use
+          className={isDraw ? 'tile-back drawn-back' : 'tile-back'}
+          key={index}
+          href={`${jinlingArt}#upright-${shape}`}
+          transform={transform}
+          aria-hidden="true"
+        />
+      ))}
+    </svg>
+  );
+}
+function RevealedHand({
+  hand,
+  small = false,
+}: {
+  hand: NonNullable<PublicScoreLine['winningHand']>;
+  small?: boolean;
+}) {
+  return (
+    <>
+      {hand.concealed.map((tile, index) => (
+        <MahjongTile key={index} tile={tile} small={small} />
+      ))}
+      <span className="winning-face" aria-label={`胡张：${hand.winningTile.label}`}>
+        <MahjongTile tile={hand.winningTile} small={small} />
+      </span>
+    </>
+  );
+}
 function PlayerBadge({
   player,
   relative,
   dealer,
+  won,
   active,
   self,
   duo = false,
@@ -137,6 +210,7 @@ function PlayerBadge({
   player: PlayerGameView;
   relative: number;
   dealer: boolean;
+  won: boolean;
   active: boolean;
   self: boolean;
   duo?: boolean;
@@ -148,21 +222,33 @@ function PlayerBadge({
       className={`player-badge badge--${relative} ${active ? 'active' : ''} ${!player.connected ? 'offline' : ''}`}
       aria-label={`${player.name}，${duo ? (self ? '你' : '对手') : `${winds[player.seat]}位`}，${player.score}分`}
     >
-      <div className="player-avatar" aria-hidden="true">
-        {player.name.slice(0, 1)}
-        <i className={player.connected ? 'presence online' : 'presence'} />
-      </div>
+      {won ? (
+        <span className="win-mark">胡</span>
+      ) : (
+        <div className="player-avatar" aria-hidden="true">
+          <svg viewBox="0 0 64 64">
+            <use href={`${jinlingArt}#av${player.seat}`} />
+          </svg>
+          <i className={player.connected ? 'presence online' : 'presence'} />
+        </div>
+      )}
       <div className="player-identity">
         <strong title={player.name}>
           {player.name}
           {self && <small>你</small>}
         </strong>
         <div className="player-tags">
-          <span>{duo ? (self ? '你' : '对手') : `${winds[player.seat]}位`}</span>
+          <span>
+            {duo
+              ? self
+                ? '你'
+                : '对手'
+              : `${winds[player.seat]}位 · ${['本人', '下家', '对家', '上家'][relative]}`}
+          </span>
           {dealer && <em>庄</em>}
           {player.diHu && <em>地胡</em>}
           <span>{!player.connected ? '离线' : active ? '行动中' : '在线'}</span>
-          {!self && <span>{player.handCount}张</span>}
+          <span>{player.handCount}张</span>
         </div>
         <b>
           {player.score.toLocaleString()}
@@ -180,6 +266,7 @@ function PlayerBadge({
 }
 export function MahjongTable({
   room,
+  revealedSeats = null,
   connected,
   pending,
   confirmationUnknown = false,
@@ -195,6 +282,7 @@ export function MahjongTable({
   broadcasts = [],
 }: {
   room: RoomView;
+  revealedSeats?: number[] | null;
   connected: boolean;
   pending: boolean;
   confirmationUnknown?: boolean;
@@ -216,6 +304,18 @@ export function MahjongTable({
   const reopenResult = useRef<HTMLButtonElement>(null);
   const handPress = useRef<{ x: number; y: number; moved: boolean }>(null);
   const duo = room.ruleSetId === 'nanjing-open-duo';
+  useLayoutEffect(() => {
+    const node = board.current;
+    if (!node) return;
+    const fit = () => {
+      const scale = Math.min(node.clientWidth / 1320, node.clientHeight / 700);
+      node.style.setProperty('--jinling-scale', String(scale > 0 ? scale : 1));
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   const round = Math.ceil(room.effectiveTurn / room.players.length);
   const [selected, setSelected] = useState('');
   const [hovered, setHovered] = useState<string | null>(null);
@@ -256,15 +356,10 @@ export function MahjongTable({
   const sortedHand = drawn ? [...hand.filter((t) => t.id !== drawn.id), drawn] : hand;
   const matching = enabled ? (hovered ?? selectedTile?.label ?? null) : null;
   const canDiscard = discards.length > 0;
-  const latestDiscard = room.responseWindow?.source !== 'bu-gang' ? room.lastDiscard : undefined;
-  const latestDiscardId = latestDiscard?.id;
-  useEffect(() => {
-    if (!latestDiscardId) return;
-    const tile = board.current?.querySelector<HTMLElement>('.discard-grid > .latest');
-    const river = tile?.parentElement;
-    if (river && tile)
-      river.scrollTop = Math.max(0, tile.offsetTop + tile.offsetHeight - river.clientHeight + 5);
-  }, [latestDiscardId]);
+  const otherChoices = room.actions.choices.filter((choice) => choice.kind !== 'discard');
+  otherChoices.sort((a, b) => Number(a.kind === 'pass') - Number(b.kind === 'pass'));
+  const latestDiscard =
+    room.responseWindow?.source !== 'bu-gang' ? latestDiscardTile(room) : undefined;
   const clearSelection = () => {
     setSelected('');
     setHovered(null);
@@ -276,11 +371,19 @@ export function MahjongTable({
   };
   const status = tableStatus(room, connected, pending, confirmationUnknown);
   const currentFeedback = feedback?.hand === room.hand ? feedback : undefined;
-  const showingResult = Boolean(room.result && !hideResult);
+  const showingResult = Boolean(room.result && !hideResult && !revealedSeats);
+  const handForWinner = (seat: number) =>
+    revealedSeats?.includes(seat)
+      ? room.scores.find(
+          (line) =>
+            line.hand === room.hand && line.calculation?.winner === seat && line.winningHand,
+        )?.winningHand
+      : undefined;
+  const selfReveal = handForWinner(room.self);
   const centralBroadcast = broadcasts.find((cue) => cue.seat === undefined);
   const scoreBroadcast = broadcasts.find((cue) => cue.changes);
   const turnBanner = (
-    <div className={`turn-banner ${canDiscard && enabled ? 'your-turn' : ''}`} role="status">
+    <div className={`turn-banner ${canDiscard && enabled ? 'your-turn' : ''}`}>
       <i />
       {status.title}
     </div>
@@ -365,38 +468,68 @@ export function MahjongTable({
           </div>
         </details>
       </div>
-      <TableNotification notice={notification} />
       <div className="table-board" ref={board}>
         <div className="table-stage">
+          <svg className="jinling-water" viewBox="0 0 300 100" aria-hidden="true">
+            <use href={`${jinlingArt}#river-art`} />
+          </svg>
+          <svg
+            className="jinling-water jinling-water--right"
+            viewBox="0 0 300 100"
+            aria-hidden="true"
+          >
+            <use href={`${jinlingArt}#river-art`} />
+          </svg>
+          <div className="jinling-title">
+            <span>南京麻将</span>
+            <h2>{roomModeName(room)}</h2>
+            <small>
+              第 {round} 圈 · 第 {room.effectiveTurn} / {room.totalEffectiveDealerTurns} 庄
+              {room.effectiveTurn === room.totalEffectiveDealerTurns ? ' · 末庄' : ''}
+            </small>
+          </div>
+          <TableNotification notice={notification} />
           <div className="seat-layout">
             {room.players.map((player, seat) => {
               if (!player) return null;
+              const revealed = handForWinner(seat);
               const relative = relativeSeat(room, seat);
-              const followsCurrent =
-                room.phase === 'waiting-for-discard' || room.phase === 'waiting-for-draw';
-              const active =
-                enabled &&
-                ((followsCurrent && room.current === seat) ||
-                  (seat === room.self && room.actions.choices.length > 0));
-              const responseSource = room.responseWindow?.actorSeat === seat;
+              const active = enabled && seat === room.self && room.actions.choices.length > 0;
+              const robSource =
+                room.responseWindow?.source === 'bu-gang' && room.responseWindow.actorSeat === seat;
+              const count = player.discards.length;
+              const columns = duo ? 16 : count <= 24 ? 8 : count <= 30 ? 10 : 12;
               return (
                 <div
                   key={seat}
-                  className={`seat-region seat-region--${relative}${responseSource ? ' response-source' : ''}`}
+                  className={`seat-region seat-region--${relative}${robSource ? ' response-source jinling-rob-source' : ''}`}
                   data-seat={seat}
                 >
                   <PlayerBadge
                     player={player}
                     relative={relative}
                     dealer={seat === room.dealer}
+                    won={!!revealedSeats?.includes(seat)}
                     active={active}
                     self={seat === room.self}
                     duo={duo}
                     broadcast={
-                      showingResult ? undefined : broadcasts.find((cue) => cue.seat === seat)
+                      showingResult || revealedSeats
+                        ? undefined
+                        : broadcasts.find((cue) => cue.seat === seat)
                     }
-                    scoreBroadcast={showingResult ? undefined : scoreBroadcast}
+                    scoreBroadcast={showingResult || revealedSeats ? undefined : scoreBroadcast}
                   />
+                  {relative !== 0 && revealed ? (
+                    <div
+                      className="opponent-hand revealed-hand"
+                      aria-label={`${player.name}的胡牌牌面`}
+                    >
+                      <RevealedHand hand={revealed} small />
+                    </div>
+                  ) : (
+                    relative !== 0 && <StandingHand player={player} relative={relative} />
+                  )}
                   <div
                     className={
                       relative === 0 ? 'self-open' : `opponent-station station--${relative}`
@@ -417,7 +550,12 @@ export function MahjongTable({
                   >
                     <div
                       className="discard-grid"
-                      tabIndex={player.discards.length > 0 ? 0 : undefined}
+                      style={
+                        {
+                          '--columns': columns,
+                          '--rows': Math.max(3, Math.ceil(count / columns)),
+                        } as CSSProperties
+                      }
                     >
                       {player.discards.map((tile) => (
                         <MahjongTile
@@ -441,7 +579,7 @@ export function MahjongTable({
               );
             })}
           </div>
-          {!showingResult && centralBroadcast && (
+          {!showingResult && !revealedSeats && centralBroadcast && (
             <div className="table-central-broadcast">
               <TableBroadcastText cue={centralBroadcast} />
             </div>
@@ -450,16 +588,26 @@ export function MahjongTable({
             className="table-center"
             aria-label={`第${room.hand}手，第${room.effectiveTurn}有效庄次，第${round}圈，余${room.remaining}张`}
           >
-            <span className="table-progress">
-              {duo ? '双人' : '四人'} · 第{room.effectiveTurn}/{room.totalEffectiveDealerTurns}庄
-              {room.effectiveTurn === room.totalEffectiveDealerTurns ? ' · 末庄' : ''} · 第{round}圈
-            </span>
+            {(duo ? [2, 0] : [2, 1, 0, 3]).map((relative) => (
+              <span
+                key={relative}
+                className={`jinling-wind jinling-wind--${relative}`}
+                aria-hidden="true"
+              >
+                {duo ? (relative === 0 ? '你' : '对手') : winds[(room.self + relative) % 4]}
+              </span>
+            ))}
             <h2 className="table-hand-label">第 {room.hand} 手</h2>
             <strong className="remaining-tiles">
               {room.remaining}
               <small>余牌</small>
             </strong>
-            {turnBanner}
+
+            <span className="jinling-dealer" title={room.players[room.dealer]?.name}>
+              {room.players[room.dealer]?.name ??
+                (duo ? (room.self === room.dealer ? '你' : '对手') : `${winds[room.dealer]}位`)}
+              坐庄
+            </span>
           </div>
           {latestDiscard && (
             <div className="last-discard-note">
@@ -471,7 +619,7 @@ export function MahjongTable({
           )}
           <div className="hand-area">
             <div
-              className="hand"
+              className={selfReveal ? 'hand revealed-hand' : 'hand'}
               aria-label="你的手牌"
               onPointerDown={(event) => {
                 handPress.current = { x: event.clientX, y: event.clientY, moved: false };
@@ -489,37 +637,42 @@ export function MahjongTable({
                 if (handPress.current) handPress.current.moved = true;
               }}
             >
-              {sortedHand.map((tile) => {
-                const choice = discards.find((action) => action.tileId === tile.id);
-                const isSelected = enabled && selectedTile?.id === tile.id;
-                return (
-                  <MahjongTile
-                    key={tile.id}
-                    tile={tile}
-                    selected={isSelected}
-                    drawn={tile.id === drawn?.id}
-                    onClick={(event) => {
-                      if (!choice || !enabled) return;
-                      if (event.detail === 0) {
-                        setSelected(choice.token);
-                      } else if (!handPress.current?.moved) {
-                        if (isSelected) act(choice);
-                        else setSelected(choice.token);
-                      }
-                    }}
-                    onHover={setHovered}
-                    disabled={!enabled || !choice}
-                  />
-                );
-              })}
+              {selfReveal ? (
+                <RevealedHand hand={selfReveal} />
+              ) : (
+                sortedHand.map((tile) => {
+                  const choice = discards.find((action) => action.tileId === tile.id);
+                  const isSelected = enabled && selectedTile?.id === tile.id;
+                  return (
+                    <MahjongTile
+                      key={tile.id}
+                      tile={tile}
+                      selected={isSelected}
+                      drawn={tile.id === drawn?.id}
+                      onClick={(event) => {
+                        if (!choice || !enabled) return;
+                        if (event.detail === 0) {
+                          setSelected(choice.token);
+                        } else if (!handPress.current?.moved) {
+                          if (isSelected) act(choice);
+                          else setSelected(choice.token);
+                        }
+                      }}
+                      onHover={setHovered}
+                      disabled={!enabled || !choice}
+                    />
+                  );
+                })
+              )}
             </div>
           </div>
-          <div className="action-bar">
-            <span className="action-hint">
+          <div className="action-bar" style={revealedSeats ? { visibility: 'hidden' } : undefined}>
+            <div className={status.title ? 'action-hint' : undefined} role="status">
+              {status.title && turnBanner}
               {selectedTile && enabled
                 ? `${selectedTile.label}已选 · 再点这张牌或按「出牌」`
                 : status.hint}
-            </span>
+            </div>
             {selectedTile && enabled && (
               <button type="button" onClick={clearSelection}>
                 取消选择
@@ -534,19 +687,17 @@ export function MahjongTable({
                 出牌
               </button>
             )}
-            {room.actions.choices
-              .filter((a) => a.kind !== 'discard')
-              .map((choice) => (
-                <button
-                  key={choice.token}
-                  className={choice.kind === 'pass' ? 'pass-action' : undefined}
-                  data-kind={choice.kind}
-                  disabled={!enabled}
-                  onClick={() => act(choice)}
-                >
-                  {choice.label}
-                </button>
-              ))}
+            {otherChoices.map((choice) => (
+              <button
+                key={choice.token}
+                className={choice.kind === 'pass' ? 'pass-action' : undefined}
+                data-kind={choice.kind}
+                disabled={!enabled}
+                onClick={() => act(choice)}
+              >
+                {choice.label}
+              </button>
+            ))}
           </div>
           {room.result && hideResult && (
             <button
@@ -624,7 +775,7 @@ export function MahjongTable({
               </div>
               <p>
                 南京敞开头中，<b>中、发、白均作花牌</b>
-                ，会放入各家的花牌区。金框表示最新弃牌，横置牌表示碰杠的来源。
+                ，会放入各家的花牌区。金框表示最新弃牌，副露中的牌位和朝向表示来牌方。
               </p>
             </div>
           )}
@@ -635,7 +786,7 @@ export function MahjongTable({
             </div>
           )}
         </div>
-        {room.result && !hideResult && (
+        {showingResult && (
           <HandResult
             room={room}
             connected={connected}
@@ -654,7 +805,7 @@ export function MahjongTable({
   );
   return (
     <section
-      className="table table--game"
+      className={`table table--game table--jinling${duo ? ' table--duo' : ''}`}
       aria-label="麻将桌"
       ref={viewport}
       onKeyDown={(event) => {

@@ -67,6 +67,7 @@ test('details preserve snapshots and clock, keep confirmation usable and honor p
   });
   const remaining = room.remainingMs!;
   await expect(details).not.toHaveAttribute('open');
+  await expect(page.locator('.result-winner .winning-hand')).toBeVisible();
   await expect(page.locator('.hand-result code')).not.toBeVisible();
   await toggle.click();
   await expect(page.locator('.hand-result code')).toHaveText(room.scores[0]!.calculation!.formula);
@@ -109,13 +110,25 @@ test('details preserve snapshots and clock, keep confirmation usable and honor p
   await expect(details).not.toHaveAttribute('open');
 });
 
+test('the full winning rack is visible as soon as the settlement opens', async ({ page }, info) => {
+  await mount(page, 'self-draw');
+  const rack = page.locator('.result-winner .winning-hand');
+  await expect(rack.locator('.tile')).toHaveCount(14);
+  await expect(rack.locator('.winning-tile')).toBeVisible();
+  await expect(page.locator('.hand-score-details')).not.toHaveAttribute('open');
+  await expect(rack.locator('.winning-tile')).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('winning-hand-desktop.png') });
+});
+
 test('all winners, long formulas and names fit desktop, narrow and expanded history with accessible actions', async ({
   page,
 }, info) => {
   const { room, control, commands } = await mount(page, 'discard', true);
   control.ticking = false;
   const dialog = page.locator('.hand-result');
-  await expect(dialog.locator('.result-winners p')).toHaveCount(3);
+  await expect(dialog.locator('.result-winner')).toHaveCount(3);
+  await expect(dialog.locator('.result-winner .winning-tile')).toHaveCount(3);
+  await expect(dialog.locator('.hand-score-details')).not.toHaveAttribute('open');
   for (const seat of [1, 2, 3])
     await expect(dialog.locator('.result-winners')).toContainText(room.members[seat]!.name);
   for (const width of [1366, 390]) {

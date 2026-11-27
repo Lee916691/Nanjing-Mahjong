@@ -39,9 +39,9 @@ describe('hand result summary and snapshots', () => {
     const room = state(mode);
     const html = render(room);
     expect(html).toContain(`<h2 id="hand-result-title">${title}</h2>`);
-    expect((summary(html).match(/胡牌玩家：/g) ?? []).length).toBe(winners.length);
+    expect((summary(html).match(/class="result-winner"/g) ?? []).length).toBe(winners.length);
     for (const seat of winners)
-      expect(summary(html)).toContain(`胡牌玩家：<strong>玩家${seat}</strong>`);
+      expect(summary(html)).toContain(`<strong class="result-winner-name">玩家${seat}</strong>`);
     const settled = room.tableEvents.find((event) => event.type === 'hand-settled')!;
     for (const { seat, delta } of settled.changes) {
       const card = html.match(new RegExp(`<div data-seat="${seat}"[^>]*>(.*?)</div>`))![1]!;
@@ -55,20 +55,26 @@ describe('hand result summary and snapshots', () => {
 
   it('uses the settled delta directly instead of recalculating from amounts or a cropped ledger', () => {
     const room = state();
-    const before = render(room).match(/<div class="hand-deltas">(.*?)<details/s)![1];
+    const before = render(room).match(
+      /<div class="hand-deltas" aria-label="本手分差与累计分">(.*?)<details/s,
+    )![1];
     room.scores = [];
-    expect(render(room).match(/<div class="hand-deltas">(.*?)<details/s)![1]).toBe(before);
+    expect(
+      render(room).match(
+        /<div class="hand-deltas" aria-label="本手分差与累计分">(.*?)<details/s,
+      )![1],
+    ).toBe(before);
   });
 
   it('keeps winner, trigger and payer distinct for three-mouth settlement', () => {
     const html = render(state('three-mouth'));
-    expect(summary(html)).toContain('胡牌玩家：<strong>玩家1</strong>');
-    expect(summary(html)).not.toContain('胡牌玩家：<strong>玩家0</strong>');
-    expect(summary(html)).not.toContain('胡牌玩家：<strong>玩家2</strong>');
+    expect(summary(html)).toContain('<strong class="result-winner-name">玩家1</strong>');
+    expect(summary(html)).not.toContain('<strong class="result-winner-name">玩家0</strong>');
+    expect(summary(html)).not.toContain('<strong class="result-winner-name">玩家2</strong>');
     expect(html).toContain('玩家2触发本次结算， 由玩家0承包三份付款。');
   });
 
-  it('keeps all ScoreDetails information unchanged inside a collapsed native details element', () => {
+  it('displays the winning rack before collapsed details and keeps the saved calculations', () => {
     const room = state('three-mouth');
     const before = structuredClone(room);
     const html = render(room);
@@ -76,13 +82,18 @@ describe('hand result summary and snapshots', () => {
     expect(html).not.toContain('<details class="hand-score-details" open');
     for (const score of room.scores) {
       const original = renderToStaticMarkup(
-        createElement(ScoreDetails, { score, players: room.players, readable }),
+        createElement(ScoreDetails, {
+          score,
+          players: room.players,
+          readable,
+          showWinningHand: false,
+        }),
       );
       expect(html).toContain(original);
     }
-    expect(html).toContain('aria-label="胡牌牌面"');
-    expect(html).toContain('胡张');
-    expect(html).toContain('副露');
+    expect(summary(html)).toContain('aria-label="胡牌牌面"');
+    expect(summary(html)).toContain('胡张');
+    expect(summary(html)).toContain('副露');
     expect(html).toContain('score-terms');
     expect(html).toContain('score-equation');
     expect(html).toContain('score-factors');
@@ -113,9 +124,14 @@ describe('hand result summary and snapshots', () => {
     score.winningHand!.flowers.push({ family: 'flower', label: '梅' });
     const html = render(room);
     expect(html).toContain('花牌');
-    expect(html).toContain('aria-label="梅"');
+    expect(summary(html)).toContain('aria-label="梅"');
     const original = renderToStaticMarkup(
-      createElement(ScoreDetails, { score, players: room.players, readable }),
+      createElement(ScoreDetails, {
+        score,
+        players: room.players,
+        readable,
+        showWinningHand: false,
+      }),
     );
     expect(html).toContain(original);
     expect(html).toContain(score.calculation!.formula);
@@ -127,9 +143,10 @@ describe('hand result summary and snapshots', () => {
     const room = state();
     room.tableEvents = [];
     const html = summary(render(room));
-    for (const seat of [1, 2, 3]) expect(html).toContain(`胡牌玩家：<strong>玩家${seat}</strong>`);
+    for (const seat of [1, 2, 3])
+      expect(html).toContain(`<strong class="result-winner-name">玩家${seat}</strong>`);
     expect(html).toContain('已存原因：discard');
-    expect(html).not.toContain('胡牌玩家：<strong>玩家0</strong>');
+    expect(html).not.toContain('<strong class="result-winner-name">玩家0</strong>');
     expect(html).not.toContain('0 分（无变化）');
   });
 

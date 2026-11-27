@@ -8,6 +8,7 @@ import type { SavedRoom } from '../../apps/server/src/table';
 import { execute, PublicError } from '../../cloud/commands';
 import {
   anGangRoom,
+  buGangRoom,
   eventRoom,
   ordinary,
   setEventHand,
@@ -71,10 +72,9 @@ async function expectFourSidedRivers(page: Page) {
   const discard = await page.locator('.last-discard-note').boundingBox();
   const rightOpen = await page.locator('.seat-region--1 .player-open').boundingBox();
   if (discard && rightOpen) {
-    expect(rightOpen.y + rightOpen.height).toBeLessThanOrEqual(discard.y + 1);
-    const title = (await page.locator('.seat-region--1 .owned-label').first().boundingBox())!;
-    expect(title.y).toBeGreaterThanOrEqual(rightOpen.y - 1);
+    expect(discard.y + discard.height).toBeLessThanOrEqual(rightOpen.y + 1);
   }
+  await expect(page.locator('.player-open .owned-label')).toHaveCount(0);
   for (const [seat, angle] of [0, -90, 180, 90].entries()) {
     const river = page.locator(`.river--${seat} .discard-grid`);
     expect(
@@ -87,7 +87,25 @@ async function expectFourSidedRivers(page: Page) {
         return degrees === -180 ? 180 : degrees;
       }),
     ).toBe(angle);
-    await expect(river).toHaveCSS('grid-template-columns', /^\d+px( \d+px){5}$/);
+    await expect(river).toHaveCSS('grid-template-columns', /^(\d+(\.\d+)?px ?){8}$/);
+    expect(
+      await river.evaluate((node) => {
+        const grid = node.getBoundingClientRect();
+        return (
+          [...node.children].every((tile) => {
+            const rect = tile.getBoundingClientRect();
+            return (
+              rect.left >= grid.left &&
+              rect.top >= grid.top &&
+              rect.right <= grid.right &&
+              rect.bottom <= grid.bottom
+            );
+          }) &&
+          node.scrollHeight <= node.clientHeight &&
+          node.scrollWidth <= node.clientWidth
+        );
+      }),
+    ).toBe(true);
   }
 }
 
@@ -142,7 +160,7 @@ async function mount(page: Page, saved: SavedRoom, self = 0) {
 }
 
 // A conserved 144-tile layout fixture, including dense public areas. Not a natural played match.
-function denseRoom(duo: boolean) {
+function denseRoom(duo: boolean, riverCounts = duo ? [25, 25] : [17, 15, 15, 15]) {
   const room = newRoom('p0', '金陵手机玩家', duo ? 'nanjing-open-duo' : 'nanjing-open');
   const count = duo ? 2 : 4;
   room.members = Array.from({ length: count }, (_, seat) => ({
@@ -177,8 +195,10 @@ function denseRoom(duo: boolean) {
       discardPile: [] as typeof player.discardPile,
     };
   });
-  players.forEach((player) => {
-    player.discardPile = Array.from({ length: duo ? 25 : 15 }, () => ({ tile: take() }));
+  players.forEach((player, seat) => {
+    player.discardPile = Array.from({ length: riverCounts[seat]! }, () => ({
+      tile: take(),
+    }));
   });
   const last = players[1]!.discardPile.at(-1)!.tile;
   room.status = 'playing';
@@ -224,9 +244,6 @@ for (const duo of [false, true]) {
       const host = pages[0]!;
       await host.goto('/');
       await expectSharedScreen(host);
-      await expect(host.locator('.landing')).toHaveCSS('grid-template-columns', /^\S+px \S+px$/);
-      await host.getByRole('button', { name: '玩法指南', exact: true }).tap();
-      await expect(host.locator('.guide-grid')).toHaveCSS('grid-template-columns', /^\S+px \S+px$/);
       await host.getByRole('button', { name: '创建房间', exact: true }).tap();
       await host.getByLabel('玩法模式').selectOption(duo ? 'nanjing-open-duo' : 'nanjing-open');
       await host.getByLabel('你的昵称').fill('手机房主');
@@ -253,7 +270,6 @@ for (const duo of [false, true]) {
         }
         await page.getByRole('button', { name: '准备好了', exact: true }).tap();
       }
-      await host.getByRole('button', { name: duo ? '双人开局' : '四人开局', exact: true }).tap();
       await expect(host.locator('.seat-region')).toHaveCount(duo ? 2 : 4);
       await expectSharedScreen(host);
       await expect(host.getByRole('button', { name: '继续竖屏' })).toHaveCount(0);
@@ -282,6 +298,11 @@ for (const duo of [false, true]) {
     ]) {
       await page.setViewportSize({ width: width!, height: height! });
       const scale = await expectSharedScreen(page);
+      const tableScale =
+        scale *
+        (await page
+          .locator('.table-stage')
+          .evaluate((node) => Number(getComputedStyle(node).zoom || 1)));
       await expect(page.locator('.seat-region')).toHaveCount(duo ? 2 : 4);
       if (duo) {
         await expect(
@@ -298,19 +319,19 @@ for (const duo of [false, true]) {
       await expect(page.locator('.hand .tile')).toHaveCount(14);
       const hand = page.locator('.hand');
       const size = await hand.locator('.tile').first().boundingBox();
-      expect(size!.width / scale).toBeGreaterThanOrEqual(36 - 0.5);
-      expect(size!.height / scale).toBeGreaterThanOrEqual(50 - 0.5);
+      expect(size!.width / tableScale).toBeGreaterThanOrEqual(36 - 0.5);
+      expect(size!.height / tableScale).toBeGreaterThanOrEqual(50 - 0.5);
       expect(await hand.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       const action = await page.locator('.discard-action').boundingBox();
-      expect(action!.width / scale).toBeGreaterThanOrEqual(44 - 0.5);
-      expect(action!.height / scale).toBeGreaterThanOrEqual(44 - 0.5);
+      expect(action!.width / tableScale).toBeGreaterThanOrEqual(44 - 0.5);
+      expect(action!.height / tableScale).toBeGreaterThanOrEqual(44 - 0.5);
       expect(action!.y + action!.height).toBeLessThanOrEqual(height! + 1);
       const buttons = await page.locator('.action-bar button').all();
       for (let index = 1; index < buttons.length; index++) {
         const before = (await buttons[index - 1]!.boundingBox())!;
         const after = (await buttons[index]!.boundingBox())!;
         if (Math.abs(before.y - after.y) < 1)
-          expect((after.x - before.x - before.width) / scale).toBeGreaterThanOrEqual(8 - 0.5);
+          expect((after.x - before.x - before.width) / tableScale).toBeGreaterThanOrEqual(8 - 0.5);
       }
       for (const selector of ['.turn-banner', '.action-hint', '.seat-region--0 .player-identity b'])
         expect(
@@ -319,7 +340,7 @@ for (const duo of [false, true]) {
             .evaluate((node) => parseFloat(getComputedStyle(node).fontSize)),
         ).toBeGreaterThanOrEqual(14);
       expect(
-        (await page.locator('.last-discard-tile .tile').boundingBox())!.width / scale,
+        (await page.locator('.last-discard-tile .tile').boundingBox())!.width / tableScale,
       ).toBeGreaterThanOrEqual(28 - 0.5);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
@@ -333,8 +354,8 @@ for (const duo of [false, true]) {
       for (const selector of ['.river .tile', '.player-open .tile']) {
         for (const tile of await page.locator(selector).all()) {
           const box = await tile.boundingBox();
-          expect(Math.max(box!.width, box!.height) / scale).toBeGreaterThanOrEqual(28 - 0.5);
-          expect(Math.min(box!.width, box!.height) / scale).toBeGreaterThanOrEqual(20 - 0.5);
+          expect(Math.max(box!.width, box!.height) / tableScale).toBeGreaterThanOrEqual(28 - 0.5);
+          expect(Math.min(box!.width, box!.height) / tableScale).toBeGreaterThanOrEqual(20 - 0.5);
         }
       }
       await page.screenshot({
@@ -456,16 +477,99 @@ for (const duo of [false, true]) {
       ).toEqual([0, 0, 0]);
       expect(await page.locator('.table-frame').boundingBox()).toEqual(phoneFrame);
       const river = page.locator('.river--0 .discard-grid');
-      expect(
-        await river.evaluate((node) => {
-          node.scrollTop = node.scrollHeight;
-          return node.scrollTop;
-        }),
-      ).toBeGreaterThan(0);
+      const scrollTop = await river.evaluate((node) => {
+        node.scrollTop = node.scrollHeight;
+        return node.scrollTop;
+      });
+      expect(scrollTop).toBe(0);
       expect(commands).toEqual([]);
     } finally {
       await desktop.close();
     }
+  });
+}
+
+for (const duo of [false, true]) {
+  test(`long ${duo ? 'two' : 'four'}-player rivers show every discard in both phone orientations`, async ({
+    page,
+  }) => {
+    await mount(page, denseRoom(duo, duo ? [43, 25] : [43, 8, 6, 5]));
+    for (const viewport of [
+      { width: 844, height: 390 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await expectSharedScreen(page);
+      const river = page.locator('.river--0 .discard-grid');
+      const tiles = river.locator('.tile');
+      await expect(tiles).toHaveCount(43);
+      expect(
+        await river.evaluate(
+          (node) => getComputedStyle(node).gridTemplateColumns.split(' ').length,
+        ),
+      ).toBe(duo ? 16 : 12);
+      await expect(tiles.first()).toBeInViewport({ ratio: 0.99 });
+      await expect(tiles.last()).toBeInViewport({ ratio: 0.99 });
+      expect(await river.evaluate((node) => node.scrollHeight === node.clientHeight)).toBe(true);
+    }
+  });
+}
+
+for (const [first, second] of [
+  ['an-gang', 'bu-gang'],
+  ['bu-gang', 'an-gang'],
+]) {
+  test(`four-player table offers ${second} after completing ${first}`, async ({ page }) => {
+    const saved = buGangRoom();
+    const state = saved.match!.currentHand;
+    state.wall = ['tong-1-4', 'tong-9-4', 'tong-8-4'].map(ordinary);
+    state.players = state.players.map((player, seat) =>
+      seat === 0
+        ? {
+            ...player,
+            melds: [
+              {
+                ...player.melds[0]!,
+                tiles: [1, 2, 3].map((copy) => ordinary(`tong-7-${copy}`)),
+                claimedTileId: 'tong-7-3',
+              },
+            ],
+            buGangDrawProvenance: [{ targetMeldId: 'meld-1', tileId: 'tong-7-4' }],
+          }
+        : player,
+    );
+    setEventHand(
+      saved,
+      0,
+      [
+        'wan-1-1',
+        'wan-1-2',
+        'wan-1-3',
+        'wan-1-4',
+        'wan-2-1',
+        'wan-3-1',
+        'tiao-8-1',
+        'tiao-9-1',
+        'tong-6-1',
+        'tong-8-1',
+        'tong-7-4',
+      ].map(ordinary),
+    );
+    await page.setViewportSize({ width: 844, height: 390 });
+    const kongButton = (kind: string) => page.locator(`.action-bar [data-kind="${kind}"]`);
+    await mount(page, saved);
+    await expect(kongButton(first!)).toBeEnabled();
+    await expect(kongButton(second!)).toBeEnabled();
+    await kongButton(first!).tap();
+    await expect(page.locator('.hand .drawn')).toHaveAttribute('data-face', '8筒');
+    await expect(kongButton(second!)).toBeEnabled();
+    await kongButton(second!).tap();
+    await expect(page.locator('.hand .drawn')).toHaveAttribute('data-face', '9筒');
+    await expect(page.locator('.hand .tile')).toHaveCount(8);
+    await expect(page.locator('.self-open [data-meld-kind="an-gang"]')).toHaveCount(1);
+    await expect(page.locator('.self-open [data-meld-kind="bu-gang"]')).toHaveCount(1);
+    await expect(kongButton(first!)).toHaveCount(0);
+    await expect(kongButton(second!)).toHaveCount(0);
   });
 }
 
@@ -535,22 +639,27 @@ test('peng, gang and hu stand out together on desktop and the smallest phone', a
       await surface.setViewportSize(viewport);
       const bar = surface.locator('.action-bar');
       for (const [label, color] of [
-        ['碰', 'rgb(246, 203, 100)'],
-        ['明杠', 'rgb(142, 216, 255)'],
-        ['胡', 'rgb(255, 155, 132)'],
+        ['碰', /rgb\(69, 94, 75\)/],
+        ['明杠', /rgb\(69, 94, 75\)/],
+        ['胡', /rgb\(167, 97, 72\)/],
       ] as const) {
         const button = bar.getByRole('button', { name: label, exact: true });
         await expect(button).toBeEnabled();
         await expect(button).toBeInViewport({ ratio: 0.99 });
-        await expect(button).toHaveCSS('background-color', color);
-        await expect(button).toHaveCSS('height', '48px');
-        await expect(button).toHaveCSS('min-width', '72px');
-        await expect(button).toHaveCSS('font-size', '18px');
+        await expect(button).toHaveCSS('background-image', color);
+        expect(
+          await button.evaluate((node) => parseFloat(getComputedStyle(node).height)),
+        ).toBeCloseTo(44, 0);
+        await expect(button).toHaveCSS('min-width', '58px');
+        await expect(button).toHaveCSS('font-size', '15px');
       }
       const pass = bar.getByRole('button', { name: '过', exact: true });
       await expect(pass).toBeEnabled();
       await expect(pass).toBeInViewport({ ratio: 0.99 });
-      await expect(pass).toHaveCSS('height', '44px');
+      expect(await pass.evaluate((node) => parseFloat(getComputedStyle(node).height))).toBeCloseTo(
+        44,
+        0,
+      );
       if (name !== 'phone-rotated')
         await surface.screenshot({ path: info.outputPath(`${name}.png`) });
     }
@@ -737,6 +846,7 @@ test('desktop four-player table keeps its four seat positions and works in a nar
     const page = await context.newPage();
     await mount(page, denseRoom(false));
     for (const [width, height] of [
+      [1440, 900],
       [1366, 768],
       [1920, 1080],
       [1024, 540],
@@ -747,7 +857,8 @@ test('desktop four-player table keeps its four seat positions and works in a nar
       await expect(page.locator('.app-viewport--touch')).toHaveCount(0);
       await expect(page.locator('.app-screen')).toHaveCSS('transform', 'none');
       await expect(page.locator('.table-stage')).toHaveCSS('transform', 'none');
-      const seat = (relative: number) => page.locator(`.seat-region--${relative}`).boundingBox();
+      const seat = (relative: number) =>
+        page.locator(`.seat-region--${relative} .discard-grid`).boundingBox();
       const [self, right, across, left] = await Promise.all([seat(0), seat(1), seat(2), seat(3)]);
       expect(self!.y).toBeGreaterThan(across!.y);
       expect(left!.x).toBeLessThan(self!.x);

@@ -10,7 +10,9 @@ import { Store, ReceiptConflictError } from './store.js';
 import { createHash } from 'node:crypto';
 import {
   newRoom,
+  newPracticeRoom,
   start,
+  startWhenReady,
   paused,
   choices,
   apply,
@@ -18,6 +20,7 @@ import {
   nextHand,
   view,
   confirmNextHand,
+  tickPractice,
 } from './table.js';
 import type { SavedRoom } from './table.js';
 
@@ -56,12 +59,19 @@ function parse(value: unknown, event: RoomEvent): RoomCommand {
   const v = value as Record<string, unknown>;
   if (
     Object.keys(v).some(
-      (k) => !['commandId', 'roomId', 'name', 'ready', 'token', 'ruleSetId'].includes(k),
+      (k) =>
+        !['commandId', 'roomId', 'name', 'ready', 'token', 'ruleSetId', 'practice'].includes(k),
     ) ||
     (Object.hasOwn(v, 'ruleSetId') && (event !== 'room:create' || !isRuleSetId(v.ruleSetId))) ||
+    (Object.hasOwn(v, 'practice') &&
+      (event !== 'room:create' ||
+        v.practice !== true ||
+        v.roomId !== undefined ||
+        (v.ruleSetId !== undefined && v.ruleSetId !== 'nanjing-open'))) ||
     typeof v.commandId !== 'string' ||
     !/^[\w-]{8,80}$/.test(v.commandId) ||
-    (v.roomId !== undefined && (typeof v.roomId !== 'string' || !/^[\w-]{12}$/.test(v.roomId))) ||
+    (v.roomId !== undefined &&
+      (typeof v.roomId !== 'string' || !/^(?:[0-9]{6,12}|[\w-]{12})$/.test(v.roomId))) ||
     (v.name !== undefined &&
       (typeof v.name !== 'string' || v.name.trim().length < 1 || v.name.trim().length > 16)) ||
     (v.ready !== undefined && typeof v.ready !== 'boolean') ||
@@ -138,8 +148,27 @@ export function createApp(options: {
       old.emit('session:replaced');
       old.disconnect(true);
     }
-    for (const room of rooms.values())
-      if (room.members.some((m) => m?.session === session)) send(room);
+    for (const room of rooms.values()) {
+      if (!room.members.some((m) => m?.session === session)) continue;
+      if (room.status === 'waiting') {
+        const next = structuredClone(room);
+        try {
+          if (startWhenReady(next, online())) {
+            next.revision++;
+            store.commit(next);
+            rooms.set(next.id, next);
+            send(next);
+            continue;
+          }
+        } catch (error) {
+          console.error(
+            'Automatic start failed:',
+            error instanceof Error ? error.message : 'unknown',
+          );
+        }
+      }
+      send(room);
+    }
     let windowStart = Date.now(),
       count = 0;
     for (const event of events)
@@ -171,7 +200,15 @@ export function createApp(options: {
             if ([...rooms.values()].some((r) => r.members.some((m) => m?.session === session)))
               fail('ALREADY_SEATED', '请先离开当前房间');
             if (!cmd.name) fail('NAME_REQUIRED', '请填写昵称');
-            room = newRoom(session, cmd.name.trim(), cmd.ruleSetId);
+            room = cmd.practice
+              ? newPracticeRoom(session, cmd.name.trim())
+              : newRoom(session, cmd.name.trim(), cmd.ruleSetId);
+            if (cmd.roomId) {
+              if (!/^[0-9]{6,12}$/.test(cmd.roomId))
+                fail('ROOM_CODE_INVALID', '自定义房间号须为 6～12 位数字');
+              if (rooms.has(cmd.roomId)) fail('ROOM_CODE_TAKEN', '这个房间号已被使用，请换一个');
+              room.id = cmd.roomId;
+            }
           } else {
             const existing = rooms.get(cmd.roomId ?? '');
             if (!existing) fail('ROOM_NOT_FOUND', '房间不存在');
@@ -179,6 +216,7 @@ export function createApp(options: {
             let seat = room.members.findIndex((m) => m?.session === session);
             if (event === 'room:join') {
               if (seat < 0) {
+                if (room.practice) fail('ROOM_NOT_FOUND', '房间不存在');
                 if (
                   [...rooms.values()].some(
                     (r) => r.id !== room.id && r.members.some((m) => m?.session === session),
@@ -206,7 +244,7 @@ export function createApp(options: {
                   return;
                 }
                 room.members[seat] = null;
-                if (seat === room.host) {
+                if (seat === room.host && !room.practice) {
                   const remaining = room.members
                     .map((m, i) => ({ m, i }))
                     .filter((x) => x.m)
@@ -217,14 +255,11 @@ export function createApp(options: {
                 if (room.status !== 'waiting' || typeof cmd.ready !== 'boolean')
                   fail('INVALID_STATE', '当前不能准备');
                 member.ready = cmd.ready;
+                startWhenReady(room, online());
               } else if (event === 'room:start') {
                 if (seat !== room.host) fail('FORBIDDEN', '只有房主可以开始');
-                if (
-                  room.status !== 'waiting' ||
-                  room.members.some((m) => !m?.ready || !sockets.has(m.session))
-                )
+                if (!startWhenReady(room, online()))
                   fail('NOT_READY', `需要${room.members.length === 2 ? '两' : '四'}人在线并准备`);
-                start(room);
               } else if (event === 'room:next-ready') {
                 confirmNextHand(room, seat, cmd.token, online(), secret);
               } else if (event === 'room:end') {
@@ -243,9 +278,11 @@ export function createApp(options: {
                 room.tableEvents = [];
                 room.nextHandReady = [];
                 room.epoch++;
-                room.members.forEach((m) => {
-                  if (m) m.ready = false;
-                });
+                if (room.practice) start(room);
+                else
+                  room.members.forEach((m) => {
+                    if (m) m.ready = false;
+                  });
               } else if (event === 'game:action') {
                 if (paused(room, online())) fail('PAUSED', '有玩家掉线，等待重连');
                 const choice = choices(room, seat, secret).find((c) => c.view.token === cmd.token);
@@ -313,16 +350,36 @@ export function createApp(options: {
   const runningSince = new Map<string, number>();
   const timer = setInterval(() => {
     const now = Date.now();
+    const present = online();
     for (const original of rooms.values()) {
+      if (original.practice && original.remainingMs === null && original.status === 'playing') {
+        if (original.practiceTurnAt !== undefined && now < original.practiceTurnAt) continue;
+        const room = structuredClone(original);
+        try {
+          if (tickPractice(room, present, now)) {
+            store.commit(room);
+            rooms.set(room.id, room);
+            send(room);
+          }
+        } catch (error) {
+          console.error(
+            'Practice advance failed:',
+            error instanceof Error ? error.message : 'unknown',
+          );
+        }
+        continue;
+      }
       if (
         original.status !== 'playing' ||
         original.remainingMs === null ||
-        paused(original, online())
+        paused(original, present)
       ) {
         runningSince.delete(original.id);
         continue;
       }
       const elapsed = now - (runningSince.get(original.id) ?? now);
+      if (!runningSince.has(original.id)) runningSince.set(original.id, now);
+      if (elapsed < (options.tickMs ?? 1000)) continue;
       runningSince.set(original.id, now);
       const room = structuredClone(original);
       room.remainingMs = Math.max(0, room.remainingMs! - elapsed);
@@ -336,7 +393,7 @@ export function createApp(options: {
         console.error('Advance failed:', error instanceof Error ? error.message : 'unknown');
       }
     }
-  }, options.tickMs ?? 1000);
+  }, options.tickMs ?? 200);
   const webPath = options.webPath ?? fileURLToPath(new URL('../../web/dist/', import.meta.url));
   app.use(express.static(webPath));
   app.get('/{*path}', (req, res) => {

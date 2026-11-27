@@ -15,11 +15,13 @@ import {
   isRuleSetId,
   isValidHandResult,
   isValidPendingHuScoringEvent,
+  threePure,
 } from '@nanjing-mahjong/game-core';
 import type {
   GameAction,
   GameState,
   MatchState,
+  OrdinaryHandTile,
   Tile,
   OrdinaryTileFace,
   RuleSetId,
@@ -42,10 +44,12 @@ export interface Member {
   ready: boolean;
   joined: number;
 }
-export const HAND_REVIEW_MS = 45_000;
+export const HAND_REVIEW_MS = 15_000;
 export interface SavedRoom {
   format: 1 | 2;
   ruleSetId?: RuleSetId;
+  practice?: true;
+  practiceTurnAt?: number;
   rules: 'V1.0.8' | 'V1.0.9' | 'V1.0.10' | 'V1.0.11' | 'V1.0.12';
   id: string;
   host: number;
@@ -88,6 +92,26 @@ export const newRoom = (
   nextTableEventSequence: 1,
   remainingMs: null,
 });
+
+const practiceBotSession = (seat: number) => `practice-bot-${seat}`;
+const isPracticeBot = (room: SavedRoom, seat: number) => room.practice === true && seat > 0;
+
+export function newPracticeRoom(session: string, name: string): SavedRoom {
+  const room = newRoom(session, name);
+  room.practice = true;
+  room.members = room.members.map((member, seat) =>
+    member
+      ? { ...member, ready: true }
+      : {
+          session: practiceBotSession(seat),
+          name: `人机 ${seat}`,
+          ready: true,
+          joined: Date.now(),
+        },
+  );
+  start(room);
+  return room;
+}
 export class TableEventArchiveError extends Error {
   constructor(
     readonly kind: 'missing' | 'corrupt' | 'unsupported',
@@ -114,6 +138,8 @@ function validateRoomMode(room: SavedRoom, id: RuleSetId): void {
   const validIndex = (value: unknown): value is number =>
     Number.isInteger(value) && Number(value) >= 0 && Number(value) < count;
   if (
+    (room.practiceTurnAt !== undefined &&
+      (room.practice !== true || !isPositiveSafeInteger(room.practiceTurnAt))) ||
     (room.format !== 1 && room.format !== 2) ||
     (room.format === 1 && id !== 'nanjing-open') ||
     (id === 'nanjing-open-duo'
@@ -140,6 +166,19 @@ function validateRoomMode(room: SavedRoom, id: RuleSetId): void {
         !Number.isFinite(member.joined),
     ) ||
     new Set(members.map((member) => member.session)).size !== members.length
+  )
+    throw new RoomModeArchiveError();
+  if (
+    room.practice !== undefined &&
+    (room.practice !== true ||
+      id !== 'nanjing-open' ||
+      room.format !== 2 ||
+      room.host !== 0 ||
+      room.status === 'waiting' ||
+      (room.status === 'playing' && !room.members[0]) ||
+      room.members
+        .slice(1)
+        .some((member, index) => member?.session !== practiceBotSession(index + 1)))
   )
     throw new RoomModeArchiveError();
   if (room.match) {
@@ -283,7 +322,9 @@ function validateEventMode(event: TableEvent, playerCount: number): void {
     seats.some(
       (seat) => !Number.isInteger(seat) || Number(seat) < 0 || Number(seat) >= playerCount,
     ) ||
-    (playerCount === 2 && event.type === 'special-rule-confirmed' && event.rule !== 'flower-kong')
+    (playerCount === 2 &&
+      event.type === 'special-rule-confirmed' &&
+      (event.rule === 'four-winds-gathered' || event.rule === 'follow-discard'))
   )
     throw new RoomModeArchiveError();
 }
@@ -377,7 +418,8 @@ function parseTableEvent(value: unknown): TableEvent {
         !isSeat(value.seat) ||
         (value.rule !== 'flower-kong' &&
           value.rule !== 'four-winds-gathered' &&
-          value.rule !== 'follow-discard')
+          value.rule !== 'follow-discard' &&
+          value.rule !== 'three-pure')
       )
         return invalidTableEvent();
       return { ...base, type: value.type, rule: value.rule, seat: value.seat };
@@ -703,7 +745,9 @@ export const faceLabel = (face: OrdinaryTileFace): string =>
     : String(face.rank) + { wan: '万', tiao: '条', tong: '筒' }[face.suit];
 export const paused = (room: SavedRoom, online: Set<string>): boolean =>
   room.status === 'playing' &&
-  room.members.some((member) => !member || !online.has(member.session));
+  room.members.some(
+    (member, seat) => !member || (!isPracticeBot(room, seat) && !online.has(member.session)),
+  );
 
 function publicTile(tile: Tile): { family: string; label: string } {
   const { family, label } = tileView(tile);
@@ -789,8 +833,9 @@ function actionEvents(
   }
   const events: TableEventInput[] = [];
   for (const [seat, player] of after.players.entries()) {
+    const priorMelds = before.players[seat]!.melds;
     for (const meld of player.melds) {
-      const previous = before.players[seat]!.melds.find((candidate) => candidate.id === meld.id);
+      const previous = priorMelds.find((candidate) => candidate.id === meld.id);
       if (previous?.type === meld.type) continue;
       const tile = publicTile(meld.tiles[0]!);
       if (meld.type === 'an-gang') events.push({ type: 'an-gang', hand, seat, tile });
@@ -826,6 +871,9 @@ function actionEvents(
             fromSeat: current.lockedPayerPlayerIndex,
             mouths: 2,
           });
+      }
+      if (!previous && priorMelds.length === 2 && threePure(player.melds) !== null) {
+        events.push({ type: 'special-rule-confirmed', hand, rule: 'three-pure', seat });
       }
       if (meld.type !== 'peng') {
         const count = before.wall.length - after.wall.length;
@@ -922,6 +970,16 @@ function resultEvents(room: SavedRoom, before: GameState, after: GameState): Tab
   });
 }
 
+export function startWhenReady(room: SavedRoom, online: ReadonlySet<string>): boolean {
+  if (
+    room.status !== 'waiting' ||
+    room.members.some((member) => !member?.ready || !online.has(member.session))
+  )
+    return false;
+  start(room);
+  return true;
+}
+
 export function start(room: SavedRoom): void {
   const ruleSetId = roomRuleSet(room);
   room.rules = ruleSetId === 'nanjing-open-duo' ? 'V1.0.12' : 'V1.0.11';
@@ -937,6 +995,7 @@ export function start(room: SavedRoom): void {
 }
 function startHand(room: SavedRoom): void {
   room.nextHandReady = [];
+  delete room.practiceTurnAt;
   if (!room.match) return;
   // startCurrentHand settles internally; start the hand explicitly so audit snapshots are retained.
   const ready = room.match;
@@ -1040,8 +1099,60 @@ export function apply(room: SavedRoom, action: GameAction): void {
   appendTableEvents(room, resultEvents(room, before, after));
   settle(room);
 }
-export function advance(room: SavedRoom): void {
-  for (let guard = 0; guard < 200; guard++) {
+
+function practiceDiscard(hand: readonly OrdinaryHandTile[]): OrdinaryHandTile {
+  const key = (tile: OrdinaryHandTile) =>
+    tile.category === 'wind' ? `wind-${tile.wind}` : `${tile.suit}-${tile.rank}`;
+  const counts = new Map<string, number>();
+  for (const tile of hand) counts.set(key(tile), (counts.get(key(tile)) ?? 0) + 1);
+  const score = (tile: OrdinaryHandTile) => {
+    const copies = counts.get(key(tile))!;
+    const matching = copies === 2 ? 5 : copies === 3 ? 10 : copies === 4 ? 2 : 0;
+    if (tile.category === 'wind') return matching;
+    const has = (offset: number) => counts.has(`${tile.suit}-${tile.rank + offset}`);
+    const left = has(-1),
+      right = has(1),
+      farLeft = has(-2),
+      farRight = has(2);
+    const sequence = (left && farLeft) || (left && right) || (right && farRight);
+    return (
+      matching +
+      (sequence ? 4 : 0) +
+      2 * (Number(left) + Number(right)) +
+      Number(farLeft) +
+      Number(farRight)
+    );
+  };
+  let discard = hand[0]!;
+  let lowestScore = score(discard);
+  for (const tile of hand.slice(1)) {
+    const tileScore = score(tile);
+    if (tileScore < lowestScore) {
+      discard = tile;
+      lowestScore = tileScore;
+    }
+  }
+  return discard;
+}
+
+export function tickPractice(room: SavedRoom, online: Set<string>, now: number): boolean {
+  const game = room.match?.currentHand;
+  if (
+    room.status !== 'playing' ||
+    game?.turnStage !== 'waiting-for-discard' ||
+    !isPracticeBot(room, game.currentPlayerIndex) ||
+    (room.practiceTurnAt !== undefined && now < room.practiceTurnAt) ||
+    paused(room, online)
+  )
+    return false;
+  advance(room, now);
+  room.revision++;
+  return true;
+}
+
+export function advance(room: SavedRoom, now = Date.now()): void {
+  const limit = room.practice ? 1000 : 200;
+  for (let guard = 0; guard < limit; guard++) {
     const match = room.match;
     if (!match || room.status !== 'playing') return;
     const game = match.currentHand;
@@ -1066,7 +1177,10 @@ export function advance(room: SavedRoom): void {
       if (room.match!.status === 'completed') {
         room.status = 'completed';
         room.remainingMs = null;
-      } else room.remainingMs ??= HAND_REVIEW_MS;
+      } else if (room.remainingMs === null) {
+        room.remainingMs = HAND_REVIEW_MS;
+        if (room.practice) room.nextHandReady = [1, 2, 3];
+      }
       return;
     }
     if (game.turnStage === 'waiting-for-draw') {
@@ -1083,7 +1197,12 @@ export function advance(room: SavedRoom): void {
         continue;
       }
       for (const available of window.availableReactions) {
-        if (available.responseTypes.every((type) => type === 'pass'))
+        if (isPracticeBot(room, available.playerIndex)) {
+          const types = available.responseTypes;
+          const priority = ['hu', 'ming-gang', 'peng'] as const;
+          room.reactions[String(available.playerIndex)] =
+            priority.find((type) => types.includes(type)) ?? 'pass';
+        } else if (available.responseTypes.every((type) => type === 'pass'))
           room.reactions[String(available.playerIndex)] = 'pass';
       }
       if (!window.responderOrder.every((r) => room.reactions[String(r.playerIndex)])) return;
@@ -1096,6 +1215,28 @@ export function advance(room: SavedRoom): void {
           responseType: type,
         });
       }
+      continue;
+    }
+    if (room.practice && game.turnStage === 'waiting-for-di-hu-decision') {
+      const playerIndex = game.pendingAction.playerIndex;
+      if (playerIndex !== null && isPracticeBot(room, playerIndex)) {
+        apply(room, { type: 'SUBMIT_DI_HU_DECISION', playerIndex, decision: 'pass' });
+        room.epoch++;
+        continue;
+      }
+    }
+    if (game.turnStage === 'waiting-for-discard' && isPracticeBot(room, game.currentPlayerIndex)) {
+      room.practiceTurnAt ??= now + 900;
+      if (now < room.practiceTurnAt) return;
+      delete room.practiceTurnAt;
+      const playerIndex = game.currentPlayerIndex;
+      if (getAvailableSelfDrawHu(game, playerIndex)) {
+        apply(room, { type: 'DECLARE_SELF_DRAW_HU', playerIndex });
+      } else {
+        const hand = game.players[playerIndex]!.hand;
+        apply(room, { type: 'DISCARD_TILE', tileId: practiceDiscard(hand).id });
+      }
+      room.epoch++;
       continue;
     }
     return;
@@ -1206,6 +1347,7 @@ export function view(
   const diHuStage = game?.turnStage === 'waiting-for-di-hu-decision';
   return {
     ruleSetId: roomRuleSet(room),
+    ...(room.practice ? { practice: true } : {}),
     totalEffectiveDealerTurns: getRuleSet(roomRuleSet(room)).totalEffectiveDealerTurns,
     id: room.id,
     revision: room.revision,
@@ -1216,10 +1358,15 @@ export function view(
     players: room.members.map((member, seat) => {
       if (!member) return null;
       const player = game?.players[seat];
+      const draw = game?.selfDrawProvenance;
+      const drawnTileId =
+        draw?.playerIndex === seat && player?.hand.some((tile) => tile.id === draw.tileId)
+          ? draw.tileId
+          : undefined;
       return {
         seat,
         name: member.name,
-        connected: online.has(member.session),
+        connected: isPracticeBot(room, seat) || online.has(member.session),
         ready: member.ready,
         handCount: player?.hand.length ?? 0,
         ...(seat === self
@@ -1233,12 +1380,13 @@ export function view(
                   return order(a) - order(b) || a.id.localeCompare(b.id);
                 })
                 .map(tileView),
-              ...(game?.selfDrawProvenance?.playerIndex === seat &&
-              player?.hand.some((t) => t.id === game.selfDrawProvenance?.tileId)
-                ? { drawnTileId: game.selfDrawProvenance.tileId }
-                : {}),
+              ...(drawnTileId ? { drawnTileId } : {}),
             }
-          : {}),
+          : drawnTileId &&
+              draw?.source !== 'initial-dealer' &&
+              game?.turnStage === 'waiting-for-discard'
+            ? { hasDrawnTile: true as const }
+            : {}),
         flowers: player?.flowers.map(publicTile) ?? [],
         melds:
           player?.melds.map((m) => ({

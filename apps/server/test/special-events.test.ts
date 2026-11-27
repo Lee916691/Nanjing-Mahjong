@@ -17,8 +17,8 @@ function claim(room: ReturnType<typeof eventRoom>, kind: 'peng' | 'ming-gang' | 
     });
   apply(room, { type: 'RESOLVE_REACTION_WINDOW' });
 }
-function mouthRoom(mouth: ThreeMouthPlayerState) {
-  const room = eventRoom();
+function mouthRoom(mouth: ThreeMouthPlayerState, options?: Parameters<typeof eventRoom>[0]) {
+  const room = eventRoom(options);
   const game = room.match!.currentHand;
   game.threeMouthState = [
     game.threeMouthState[0]!,
@@ -282,6 +282,86 @@ describe('special rule confirmation events', () => {
 
 const realApply = core.applyAction;
 const realSettle = core.settlePendingScoringEvents;
+
+describe('authoritative three-pure formation', () => {
+  it.each(['peng', 'ming-gang'] as const)(
+    'publishes three-pure only after the third %s resolves',
+    (kind) => {
+      const room = mouthRoom(
+        { status: 'tracking', mouthCount: 1, lockedPayerPlayerIndex: 2 },
+        { nextMeldSequence: 3 },
+      );
+      const game = room.match!.currentHand;
+      game.players = game.players.map((player, seat) =>
+        seat === 1
+          ? {
+              ...player,
+              melds: [2, 3].map((rank, index) => ({
+                id: 'meld-' + (index + 1),
+                type: 'peng',
+                tiles: [1, 2, 3].map((copy) => ordinary('wan-' + rank + '-' + copy)),
+                fromPlayerIndex: 2,
+                claimedTileId: ordinary('wan-' + rank + '-1').id,
+              })),
+            }
+          : player,
+      );
+      apply(room, { type: 'DISCARD_TILE', tileId: 'wan-1-1' });
+      expect(confirmed(room)).toEqual([]);
+      claim(room, kind);
+      expect(confirmed(room)).toMatchObject([{ rule: 'three-pure', seat: 1 }]);
+      expect(room.scores.map(({ reason }) => reason)).toEqual(
+        kind === 'peng' ? [] : ['ming-gang-created'],
+      );
+    },
+  );
+
+  it.each([
+    [['wan-1', 'wan-2', 'wan-3'], true],
+    [['wind-east', 'wind-south', 'wind-west'], true],
+    [['wan-1', 'tong-2', 'wan-3'], false],
+  ] as const)(
+    'checks the third meld against the existing groups %j',
+    ([first, second, third], expected) => {
+      const room = eventRoom({ nextMeldSequence: 3 });
+      const game = room.match!.currentHand;
+      game.players = game.players.map((player, seat) =>
+        seat === 0
+          ? {
+              ...player,
+              melds: [first, second].map((prefix, index) => ({
+                id: 'meld-' + (index + 1),
+                type: 'peng',
+                tiles: [1, 2, 3].map((copy) => ordinary(prefix + '-' + copy)),
+                fromPlayerIndex: index + 1,
+                claimedTileId: ordinary(prefix + '-1').id,
+              })),
+            }
+          : player,
+      );
+      const tiles = [1, 2, 3, 4].map((copy) => ordinary(third + '-' + copy));
+      setEventHand(room, 0, tiles);
+      expect(confirmed(room)).toEqual([]);
+      apply(room, {
+        type: 'DECLARE_AN_GANG',
+        playerIndex: 0,
+        tileFace: core.ordinaryTileFace(tiles[0]!),
+      });
+      const threePure = (value: typeof room) =>
+        confirmed(value).filter((event) => event.rule === 'three-pure');
+      expect(threePure(room)).toEqual(expected ? [expect.objectContaining({ seat: 0 })] : []);
+      expect(room.scores.map((score) => score.reason)).toEqual(['an-gang-created']);
+      if (expected) {
+        const types = room.tableEvents.map((event) => event.type);
+        expect(types.indexOf('special-rule-confirmed')).toBe(types.indexOf('an-gang') + 1);
+      }
+      const restored = restoreRoomRules(structuredClone(room));
+      expect(threePure(restored)).toEqual(threePure(room));
+      apply(restored, { type: 'DISCARD_TILE', tileId: game.wall[0]!.id });
+      expect(threePure(restored)).toEqual(threePure(room));
+    },
+  );
+});
 
 describe('authoritative mouth lock events', () => {
   it.each(['peng', 'ming-gang'] as const)('confirms two mouths only after %s resolves', (kind) => {

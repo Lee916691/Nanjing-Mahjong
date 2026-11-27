@@ -10,6 +10,7 @@ test('four friends can join, play, refresh, pause, and reconnect', async ({
   try {
     const host = pages[0]!;
     await host.goto('/');
+    await host.getByRole('button', { name: '创建房间', exact: true }).click();
     await host.getByLabel('你的昵称').fill('房主');
     await host.getByRole('button', { name: '创建房间', exact: true }).click();
     await expect(host.getByRole('heading', { name: '等朋友，开好局' })).toBeVisible();
@@ -21,7 +22,6 @@ test('four friends can join, play, refresh, pause, and reconnect', async ({
     }
     for (const page of pages)
       await page.getByRole('button', { name: '准备好了', exact: true }).click();
-    await host.getByRole('button', { name: '四人开局', exact: true }).click();
     for (const page of pages) await expect(page.getByLabel('麻将桌')).toBeVisible();
     await host.screenshot({ path: testInfo.outputPath('table.png'), fullPage: true });
     // Advance decisions through the actual user interface without a test-only game endpoint.

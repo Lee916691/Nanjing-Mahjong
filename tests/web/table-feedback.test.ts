@@ -20,6 +20,7 @@ import { TableNotification } from '../../apps/web/src/TableNotification';
 import { activeTableBroadcasts, collectTableBroadcasts } from '../../apps/web/src/table-broadcasts';
 import { view } from '../../apps/server/src/table';
 import { eventRoom } from '../../apps/server/test/event-fixture';
+import { settlementRoom } from './hand-result-fixture';
 
 const base = { id: 1, sequence: 1, hand: 1 };
 const tile = { family: 'wan', label: '1万' };
@@ -38,7 +39,7 @@ describe('confirmed event sound and visual mapping', () => {
     [{ type: 'bu-gang', seat: 1, fromSeat: 0, tile }, 'gang', 'meld'],
     [{ type: 'hu', winnerSeats: [1], fromSeat: null, summary: '自摸胡' }, 'self-draw', 'result'],
     [{ type: 'hu', winnerSeats: [1], fromSeat: 0, summary: '点炮胡' }, 'hu', 'result'],
-    [{ type: 'hu', winnerSeats: [1], fromSeat: 0, summary: '抢补杠胡' }, 'hu', 'result'],
+    [{ type: 'hu', winnerSeats: [1], fromSeat: 0, summary: '抢补杠胡' }, 'rob-bu-gang', 'result'],
     [{ type: 'hu', winnerSeats: [1, 2, 3], fromSeat: 0, summary: '点炮胡' }, 'hu', 'result'],
     [{ type: 'draw', summary: '流局' }, 'draw', 'result'],
     [
@@ -46,11 +47,16 @@ describe('confirmed event sound and visual mapping', () => {
       null,
       'result',
     ],
-    [{ type: 'special-rule-confirmed', rule: 'flower-kong', seat: 1 }, 'special', null],
-    [{ type: 'special-rule-confirmed', rule: 'four-winds-gathered', seat: 1 }, 'special', null],
+    [{ type: 'special-rule-confirmed', rule: 'flower-kong', seat: 1 }, 'flower-kong', null],
+    [
+      { type: 'special-rule-confirmed', rule: 'four-winds-gathered', seat: 1 },
+      'four-winds-gathered',
+      null,
+    ],
+    [{ type: 'special-rule-confirmed', rule: 'three-pure', seat: 1 }, 'three-pure', null],
     [{ type: 'special-rule-confirmed', rule: 'follow-discard', seat: 1 }, 'special', null],
-    [{ type: 'mouth-locked', seat: 1, fromSeat: 0, mouths: 2 }, 'special', null],
-    [{ type: 'mouth-locked', seat: 1, fromSeat: 0, mouths: 3 }, 'special', null],
+    [{ type: 'mouth-locked', seat: 1, fromSeat: 0, mouths: 2 }, 'two-mouths', null],
+    [{ type: 'mouth-locked', seat: 1, fromSeat: 0, mouths: 3 }, 'three-mouths', null],
     [{ type: 'hand-started', dealer: 0 }, 'deal', null],
     [{ type: 'tile-drawn', seat: 0 }, null, null],
     [{ type: 'flower-replaced', seat: 0, flower: tile }, 'flower', null],
@@ -74,6 +80,43 @@ describe('confirmed event sound and visual mapping', () => {
     }
   });
 
+  it.each(['three-mouth', 'three-pure'] as const)(
+    'recognizes the confirmed %s settlement',
+    (mode) => {
+      const saved = settlementRoom(mode);
+      const room = view(saved, 'p0', new Set(['p0', 'p1', 'p2', 'p3']), 'secret');
+      const [hu] = room.tableEvents.filter((event) => event.type === 'hu');
+      expect(soundForEvent(hu!, room.scores, hu!.winnerSeats[0])).toBe('package');
+      expect(room.tableEvents).not.toContainEqual(
+        expect.objectContaining({ type: 'special-rule-confirmed', rule: 'three-pure' }),
+      );
+    },
+  );
+
+  it.each([
+    ['self-draw、hua-kai', '花开', 'hua-kai'],
+    ['self-draw、gang-kai', '杠开', 'gang-kai'],
+    ['three-mouth、self-draw、gang-kai', '三嘴自摸外包', 'package'],
+    ['three-pure、discard', '三清外包', 'package'],
+    ['self-draw、hua-kai、gang-package', '杠后承包花开', 'hua-kai'],
+    ['global、discard', '全球包子', 'hu'],
+  ])('maps the winning seat and hand for %s (%s)', (reason, _label, sound) => {
+    const selfDraw = reason.includes('self-draw');
+    const hu: TableEvent = {
+      ...base,
+      hand: 2,
+      type: 'hu',
+      winnerSeats: [1, 2],
+      fromSeat: selfDraw ? null : 0,
+      summary: selfDraw ? '自摸胡' : '点炮胡',
+    };
+    const score = { hand: 2, reason, transfers: [{ from: 0, to: 1, amount: 20 }] };
+    const oldScore = { ...score, hand: 1, reason: 'three-mouth' };
+    expect(soundForEvent(hu, [oldScore, score], 1)).toBe(sound);
+    expect(soundForEvent(hu, [oldScore, score], 2)).toBe(selfDraw ? 'self-draw' : 'hu');
+    expect(soundForEvent(hu, [oldScore], 1)).toBe(selfDraw ? 'self-draw' : 'hu');
+  });
+
   it('targets only an authoritative current discard and never exposes a concealed kong face', () => {
     const room = roomView();
     const discard: TableEvent = { ...base, type: 'tile-discarded', seat: 0, tile };
@@ -91,6 +134,11 @@ describe('confirmed event sound and visual mapping', () => {
     expect(soundForEvent(discard)).toBe('discard');
     expect(collectTableBroadcasts([discard], room, null)).toEqual([]);
     room.lastDiscard = { ...visible, id: 'wan-1-2' };
+    expect(visualForEvent(discard, room)).toBeNull();
+    delete room.lastDiscard;
+    room.tableEvents = [discard];
+    expect(visualForEvent(discard, room)).toMatchObject({ kind: 'discard', tileId: visible.id });
+    room.tableEvents.push({ ...discard, id: 2, sequence: 2, type: 'peng', seat: 1, fromSeat: 0 });
     expect(visualForEvent(discard, room)).toBeNull();
     expect(
       JSON.stringify(
@@ -223,6 +271,78 @@ function audioFixture(muted = false) {
 }
 
 describe('native audio queue failure and mute isolation', () => {
+  it('silences every opening and speaks once per live flower chain across snapshots', () => {
+    const { audio, media, played } = audioFixture();
+    const room = roomView();
+    const cursor = createNotificationCursor();
+    const flower = { ...base, type: 'flower-replaced', seat: 0, flower: tile } as const;
+    const draw = { ...base, type: 'tile-drawn', seat: 0 } as const;
+    let finished = 0;
+    const publish = (...events: TableEvent[]) => {
+      for (const event of events) {
+        const id = room.tableEvents.length + 1;
+        room.tableEvents.push({ ...event, hand: room.hand, id, sequence: id });
+      }
+      audio.enqueue(collectTableFeedback(cursor, room), room);
+      while (media[finished]) media[finished++]!.onended?.(new Event('ended'));
+    };
+    audio.activate();
+    collectTableFeedback(cursor, room);
+    publish({ ...base, type: 'hand-started', dealer: 0 }, flower, draw, flower);
+    publish(draw, flower);
+    expect(played).toEqual(['deal']);
+
+    publish({ ...base, type: 'tile-discarded', seat: 1, tile }, draw, flower);
+    publish(draw, flower, draw, flower);
+    publish();
+    expect(played).toEqual(['deal', 'discard', 'flower']);
+
+    publish({ ...base, type: 'an-gang', seat: 0, tile }, draw, flower);
+    publish(
+      { ...base, type: 'tile-discarded', seat: 0, tile },
+      { ...draw, seat: 1 },
+      { ...flower, seat: 1 },
+    );
+    room.hand++;
+    publish({ ...base, type: 'hand-started', dealer: 1 }, { ...flower, seat: 1 });
+    expect(played).toEqual([
+      'deal',
+      'discard',
+      'flower',
+      'gang',
+      'flower',
+      'discard',
+      'flower',
+      'deal',
+    ]);
+    audio.clear();
+  });
+
+  it('plays report-di-hu for a new public declaration and queues the two winners independently', () => {
+    const { audio, media, played } = audioFixture();
+    const room = roomView();
+    const previous = structuredClone(room);
+    room.players[1]!.diHu = true;
+    audio.activate();
+    audio.enqueue([], room);
+    expect(played).toEqual([]);
+    audio.enqueue([], room, previous);
+    expect(played).toEqual(['declare-di-hu']);
+    media[0]!.onended?.(new Event('ended'));
+    room.scores = [
+      { hand: 1, reason: 'three-mouth、discard', transfers: [{ from: 3, to: 1, amount: 20 }] },
+    ];
+    audio.enqueue(
+      [{ ...base, type: 'hu', winnerSeats: [1, 2], fromSeat: 0, summary: '点炮胡' }],
+      room,
+      room,
+    );
+    expect(played).toEqual(['declare-di-hu', 'package']);
+    media[1]!.onended?.(new Event('ended'));
+    expect(played).toEqual(['declare-di-hu', 'package', 'hu']);
+    audio.clear();
+  });
+
   it('does not autoplay on load, even with an enabled saved preference; never catches up', () => {
     const { audio, played } = audioFixture();
     audio.enqueue([peng]);
@@ -277,7 +397,7 @@ describe('native audio queue failure and mute isolation', () => {
     } else {
       audio.enqueue([peng]);
       if (mode === 'error') media[0]!.onerror?.(new Event('error'));
-      if (mode === 'timeout') vi.advanceTimersByTime(1200);
+      if (mode === 'timeout') vi.advanceTimersByTime(2000);
       if (mode === 'throw') {
         const factory = vi
           .fn()

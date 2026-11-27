@@ -1,8 +1,116 @@
 import { expect, test } from '@playwright/test';
 import type { RoomCommand, RoomEvent } from '@nanjing-mahjong/shared-types';
-import { anGangRoom } from '../../apps/server/test/event-fixture';
+import { anGangRoom, eventRoom } from '../../apps/server/test/event-fixture';
 import { restoreRoomRules, view } from '../../apps/server/src/table';
 import { execute } from '../../cloud/commands';
+
+test('approved public racks and drawn tile backs match their seats', async ({ page }, info) => {
+  const state = view(eventRoom(), 'p0', new Set(['p0', 'p1', 'p2', 'p3']), 'public-layout');
+  await page.route('**/api/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/session') return route.fulfill({ json: { roomId: state.id } });
+    if (path === '/api/stream') return route.fulfill({ status: 404, json: {} });
+    return route.fulfill({ json: { state } });
+  });
+  const tiles = Array.from({ length: 4 }, () => ({ family: 'wind', label: '东' }));
+  const cases = [
+    { owner: 0, from: 3, turn: -90, axis: 'x', claimAtStart: true, extraAtStart: false },
+    { owner: 0, from: 2, turn: 0, axis: 'x', claimAtStart: null, extraAtStart: false },
+    { owner: 0, from: 1, turn: 90, axis: 'x', claimAtStart: false, extraAtStart: true },
+    { owner: 1, from: 2, turn: 0, axis: 'y', claimAtStart: true, extraAtStart: false },
+    { owner: 2, from: 0, turn: 180, axis: 'x', claimAtStart: null, extraAtStart: true },
+  ] as const;
+  await page.goto('/');
+  await expect(page.locator('.table--jinling')).toBeVisible();
+  for (const fixture of cases) {
+    const player = state.players[fixture.owner]!;
+    player.flowers = [{ family: 'flower', label: '梅' }];
+    const meld = {
+      kind: 'peng',
+      tiles: tiles.slice(0, 3),
+      fromSeat: fixture.from,
+      claimedTileIndex: 0,
+    };
+    player.melds = [meld];
+    state.revision++;
+    const rack = page.locator(`[data-owner="${fixture.owner}"] .meld`);
+    await expect(rack).toHaveAttribute('data-meld-kind', 'peng');
+    const layout = () =>
+      rack.locator('.meld-slot:not(.meld-extra)').evaluateAll((slots) =>
+        slots.map((slot) => {
+          const tile = slot.firstElementChild!;
+          const matrix = new DOMMatrixReadOnly(getComputedStyle(tile).transform);
+          const rect = tile.getBoundingClientRect();
+          const turn = Math.round((Math.atan2(matrix.b, matrix.a) * 180) / Math.PI);
+          return { x: rect.x, y: rect.y, turn, called: slot.classList.contains('called') };
+        }),
+      );
+    const plainTurn = [0, -90, 180][fixture.owner];
+    await expect
+      .poll(async () => {
+        const slots = await layout();
+        return (
+          slots.length === 3 &&
+          slots.every((tile) => tile.turn === (tile.called ? fixture.turn : plainTurn))
+        );
+      })
+      .toBe(true);
+    const before = await layout();
+    const flower = page.locator(`[data-owner="${fixture.owner}"] .flower-tiles .tile`);
+    expect(
+      await flower.evaluate((node) => {
+        const matrix = new DOMMatrixReadOnly(getComputedStyle(node).transform);
+        return Math.round((Math.atan2(matrix.b, matrix.a) * 180) / Math.PI);
+      }),
+    ).toBe(plainTurn);
+    const coordinates = before.map((tile) => tile[fixture.axis]).sort((a, b) => a - b);
+    const called = before.find((tile) => tile.called)![fixture.axis];
+    expect(called).toBe(
+      coordinates[fixture.claimAtStart === null ? 1 : fixture.claimAtStart ? 0 : 2],
+    );
+    player.melds = [{ ...meld, kind: 'bu-gang', tiles }];
+    state.revision++;
+    await expect(rack).toHaveAttribute('data-meld-kind', 'bu-gang');
+    await expect.poll(layout).toEqual(before);
+    const extra = (await rack.locator('.meld-extra .tile').boundingBox())![fixture.axis];
+    expect(fixture.extraAtStart ? extra < coordinates[0]! : extra > coordinates[2]!).toBe(true);
+    player.melds = [];
+  }
+  expect((await page.locator('.player-open').allTextContents()).join('')).not.toMatch(/花牌|碰|杠/);
+  for (const seat of [1, 2, 3]) {
+    const player = state.players[seat]!;
+    player.handCount = 14;
+    player.hasDrawnTile = true;
+    state.revision++;
+    const hand = page.locator(`.seat-region--${seat} .standing-hand`);
+    await expect(hand.locator('.tile-back')).toHaveCount(14);
+    await expect(hand.locator('.drawn-back')).toHaveCount(1);
+    expect(
+      await hand
+        .locator('.drawn-back')
+        .evaluate((tile: SVGGraphicsElement) => tile.getBBox().width),
+    ).toBeGreaterThan(0);
+    expect(
+      await hand.locator('.drawn-back').evaluate((tile) => {
+        const measure = (item: Element) => {
+          const matrix = (item as SVGGraphicsElement).transform.baseVal.consolidate()!.matrix;
+          return matrix.f === 0 ? matrix.e : matrix.f;
+        };
+        const positions = [
+          ...tile.parentElement!.querySelectorAll('.tile-back:not(.drawn-back)'),
+        ].map(measure);
+        const drawn = measure(tile);
+        const distances = positions.map((position) => Math.abs(position - drawn));
+        return Math.min(...distances) / Math.abs(positions[0]! - positions[1]!);
+      }),
+    ).toBeCloseTo(1.9);
+    if (seat === 3) await page.screenshot({ path: info.outputPath('standing-drawn-tiles.png') });
+    delete player.hasDrawnTile;
+    player.handCount = 13;
+    state.revision++;
+    await expect(hand.locator('.drawn-back')).toHaveCount(0);
+  }
+});
 
 test('four viewpoints share public kong faces and back/face/face/back through recovery and settlement', async ({
   browser,
@@ -47,7 +155,7 @@ test('four viewpoints share public kong faces and back/face/face/back through re
       }),
     );
     await pages[0]!.getByRole('button', { name: '暗杠 1万', exact: true }).click();
-    for (const page of pages) {
+    for (const [self, page] of pages.entries()) {
       const meld = page.locator('[data-owner="0"] .meld[aria-label="暗杠 1万"]');
       await expect(meld).toBeVisible();
       await expect(meld.locator('.meld-slot')).toHaveCount(4);
@@ -62,7 +170,8 @@ test('four viewpoints share public kong faces and back/face/face/back through re
             ),
           ),
       ).toEqual(['back', '1万', '1万', 'back']);
-      expect(await meld.evaluate((node) => getComputedStyle(node).flexDirection)).toBe('row');
+      const direction = ['row', 'column-reverse', 'row-reverse', 'column'][(4 - self) % 4];
+      await expect(meld).toHaveCSS('flex-direction', direction!);
       await expect(meld.locator('.tile-face path').first()).toBeVisible();
       await page.locator('.table-history > summary').click();
       await expect(page.locator('.table-history')).toContainText('暗杠成立：1万');

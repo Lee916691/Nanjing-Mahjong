@@ -18,11 +18,19 @@ Events: room:create, room:join, room:leave, room:ready, room:start, room:end, ro
 
 Each request has a unique commandId. Room commands carry roomId and, when relevant, name or ready. game:action carries only a server-issued token identifying an offered action. Runtime validation rejects unknown fields. Acknowledgements contain commandId, ok, roomId/revision on success or error.code/error.message.
 
+The final ready command starts the match when all seats are online and ready. Reconnection can also start an eligible waiting room. The host-only room:start command remains available for older clients and checks the same conditions.
+
+An optional `practice: true` is accepted on `room:create` for the standard four-player rules with a generated room ID. Both transports immediately start the new owner's practice room with three reserved bot seats. Other commands, modes, and custom room IDs reject the option. `RoomView.practice` is present only for a practice room. A different session cannot join or access it, and bot identities and private data stay server-side.
+
 Retry an unacknowledged command with the same commandId. A committed receipt is persistent and replayed without applying the action twice. Failed transactions do not receive a success acknowledgement.
 
 ## Views
 
 room:state is a complete per-player RoomView. Only the recipient gets hand and action choices. Tile walls, hidden hands, listening sets, private response queues, session identifiers and internal results never cross the boundary.
+
+During the discard phase, an optional `PlayerGameView.hasDrawnTile: true` indicates that an opponent has a newly drawn ordinary tile, including after a replacement draw. The flag is absent after initial dealing, after a claim without a draw, and outside the discard phase. It separates one card back in the UI. The tile identifier remains private in `drawnTileId`. Clients treat a missing flag as a single regular row of backs.
+
+The shared table event `special-rule-confirmed` can carry `rule: 'three-pure'` in both room modes. The server emits it when the third same-category meld is confirmed and publishes only the event identifiers, hand, rule, and seat. See the [table feedback design](table-feedback-design.md#5-数据流兼容和错误处理).
 
 Action tokens bind room, hand/action epoch, recipient seat and exact intent. An epoch is retained while collecting independent reaction choices. Players with only pass available are handled internally. Once all decisions are collected, the engine receives them in its required order and resolves priorities.
 

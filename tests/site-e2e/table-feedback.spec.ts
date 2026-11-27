@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import type { RoomCommand, RoomEvent, RoomView } from '@nanjing-mahjong/shared-types';
 import { advance, appendTableEvents, apply, view } from '../../apps/server/src/table';
 import { buGangRoom, specialRuleRoom } from '../../apps/server/test/event-fixture';
-import { twoPlayerRoom } from '../../apps/server/test/two-player-fixture';
+import { completeTwoPlayerWin, twoPlayerRoom } from '../../apps/server/test/two-player-fixture';
 import { execute } from '../../cloud/commands';
 import { settlementRoom } from '../web/hand-result-fixture';
 
@@ -150,6 +150,7 @@ test('ordered audio and visual IDs survive duplicate/stale views and history rem
   publish([
     peng,
     { type: 'an-gang', hand: 1, seat: 0, tile: peng.tile },
+    { type: 'special-rule-confirmed', hand: 1, rule: 'three-pure', seat: 1 },
     { type: 'special-rule-confirmed', hand: 1, rule: 'flower-kong', seat: 0 },
     {
       type: 'score-changed',
@@ -161,7 +162,13 @@ test('ordered audio and visual IDs survive duplicate/stale views and history rem
   const ids = room.tableEvents.slice(0, 2).map((event) => String(event.id));
   await expect
     .poll(() => played(page))
-    .toEqual(['/sounds/peng.wav', '/sounds/gang.wav', '/sounds/special.wav']);
+    .toEqual([
+      '/sounds/peng.wav',
+      '/sounds/gang.wav',
+      '/sounds/three-pure.wav',
+      '/sounds/flower-kong.wav',
+    ]);
+  await expect(page.locator('.seat-region[data-seat="1"] .table-broadcast')).toHaveText('三清');
   await expect.poll(() => targets(page)).toEqual(ids);
   const before = await played(page);
   const visualBefore = await targets(page);
@@ -266,24 +273,37 @@ test('a real discard is emphasized without blocking reactions; unconfirmed and r
 test.describe('touch landscape broadcasts', () => {
   test.use({ hasTouch: true, isMobile: true });
 
-  test('public broadcast anchors show confirmed flowers and simultaneous score changes even when muted', async ({
+  test('flower chains speak once after setup and muted score changes still render', async ({
     page,
   }, info) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const { room, publish } = await mount(page, specialRuleRoom('four-winds-gathered'));
     await page.getByRole('button', { name: '音效：已静音' }).click();
-    publish(
-      ['春', '夏', '秋'].map((label) => ({
+    const flower = (label: string) =>
+      ({
         type: 'flower-replaced',
         hand: 1,
         seat: 1,
         flower: { family: 'flower', label },
-      })),
-    );
+      }) as const;
     const flowerSeat = page.locator('.seat-region[data-seat="1"] .table-broadcast');
+    publish([{ type: 'hand-started', hand: 1, dealer: 0 }, flower('梅'), flower('兰')]);
+    await expect(flowerSeat).toHaveText('补花 ×2');
+    await expect(flowerSeat).toHaveCount(0);
+    expect(await played(page)).toEqual(['/sounds/deal.wav']);
+
+    publish([
+      { type: 'tile-discarded', hand: 1, seat: 0, tile: { family: 'wan', label: '1万' } },
+      ...['春', '夏', '秋'].flatMap((label) => [
+        { type: 'tile-drawn', hand: 1, seat: 1 } as const,
+        flower(label),
+      ]),
+    ]);
     await expect(flowerSeat).toHaveText('补花 ×3');
     await expect(flowerSeat).toHaveCSS('animation-name', 'none');
-    await expect.poll(() => played(page)).toEqual(Array(3).fill('/sounds/flower.wav'));
+    const expectedSounds = ['/sounds/deal.wav', '/sounds/discard.wav', '/sounds/flower.wav'];
+    await expect(flowerSeat).toHaveCount(0);
+    expect(await played(page)).toEqual(expectedSounds);
     await page.getByRole('button', { name: '音效：已开启' }).click();
     await page.setViewportSize({ width: 640, height: 320 });
     await expect(page.locator('.app-viewport--touch.app-viewport--landscape')).toHaveCount(1);
@@ -308,7 +328,7 @@ test.describe('touch landscape broadcasts', () => {
         }),
       ),
     ).toBe(true);
-    expect(await played(page)).toHaveLength(3);
+    expect(await played(page)).toEqual(expectedSounds);
     await page.screenshot({ path: info.outputPath('four-winds-small-landscape.png') });
   });
 });
@@ -425,8 +445,12 @@ test('live multi-winner hu shows each winner and keeps the settlement silent', a
   room.nextTableEventId = result.nextTableEventId;
   room.nextTableEventSequence = result.nextTableEventSequence;
   room.revision++;
-  await expect(page.locator('.result-winners p')).toHaveCount(3);
-  await expect(page.locator('.result-winners .table-broadcast')).toHaveText(['胡', '胡', '胡']);
+  await expect(page.locator('.win-mark')).toHaveText(['胡', '胡', '胡']);
+  await expect(page.locator('.opponent-hand .winning-face')).toHaveCount(3);
+  await expect(page.locator('.hand-result')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('hu-reveal.png'), animations: 'disabled' });
+  await expect(page.locator('.result-winner')).toHaveCount(3);
+  await expect(page.locator('.win-mark')).toHaveCount(0);
   await expect(page.locator('#hand-result-title')).toHaveAttribute('data-feedback-id');
   await expect
     .poll(() => played(page))
@@ -445,6 +469,31 @@ test('live multi-winner hu shows each winner and keeps the settlement silent', a
   expect(await targets(page)).toEqual(ids);
 });
 
+for (const dealer of [0, 1] as const) {
+  test(`duo final self-draw reveals seat ${1 - dealer} before the ranking`, async ({ page }) => {
+    const source = twoPlayerRoom();
+    source.match!.effectiveDealerTurn = 8;
+    source.match!.dealerIndex = dealer;
+    const { room } = await mount(page, source);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    completeTwoPlayerWin(room);
+    room.revision++;
+    expect(room.status).toBe('completed');
+    const winner = 1 - dealer;
+    await expect(page.locator(`[data-seat="${winner}"] .win-mark`)).toHaveText('胡');
+    const rack = page.locator(
+      winner === 0 ? '.hand.revealed-hand' : '.opponent-hand.revealed-hand',
+    );
+    await expect(rack.locator('.tile')).toHaveCount(14);
+    await expect(rack.locator('.winning-face .tile')).toHaveCSS('animation-name', 'none');
+    await expect(page.locator('.final-panel')).toHaveCount(0);
+    await expect(page.locator('.final-panel')).toBeVisible();
+    await page.reload();
+    await expect(page.locator('.final-panel')).toBeVisible();
+    await expect(page.locator('.win-mark')).toHaveCount(0);
+  });
+}
+
 test('long names, multi-winner result and expanded history keep the sound toggle and actions usable', async ({
   page,
 }, info) => {
@@ -453,7 +502,7 @@ test('long names, multi-winner result and expanded history keep the sound toggle
     member!.name = `${seat}甲乙丙丁戊己庚辛壬癸子丑寅卯辰`;
   });
   const { publish, commands } = await mount(page, source);
-  await expect(page.locator('.result-winners p')).toHaveCount(3);
+  await expect(page.locator('.result-winner')).toHaveCount(3);
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 768 });
     const toggle = page.getByRole('button', { name: /音效：/ });

@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { completeTwoPlayerWin, twoPlayerRoom } from '../../apps/server/test/two-player-fixture';
+import { tick } from '../../cloud/commands';
 import { createGame, createMatch, createNanjingMahjongDeck } from '@nanjing-mahjong/game-core';
 import type { OrdinaryHandTile } from '@nanjing-mahjong/game-core';
 import {
@@ -87,4 +89,28 @@ it('records the winning rack once and only reveals the winner after settlement',
   expect(restored.nextHandReady).toEqual([]);
   expect(restored.remainingMs).toBeNull();
   expect(() => confirmNextHand(restored, 3, token, online, 'secret')).toThrow();
+});
+
+it('starts the next hand after 15 online seconds, excluding the offline interval', () => {
+  const room = {
+    ...twoPlayerRoom(),
+    cloudFormat: 1 as const,
+    secret: 'test',
+    clockAt: null,
+    lastActivity: 0,
+  };
+  completeTwoPlayerWin(room);
+  const hand = room.match!.currentHandIndex;
+  const online = new Set(['p0', 'p1']);
+  tick(room, online, 0);
+  tick(room, online, 5000);
+  tick(room, new Set(['p0']), 5000);
+  tick(room, online, 65000);
+  expect(room.remainingMs).toBe(10000);
+  tick(room, online, 74800);
+  expect(room.match!.currentHandIndex).toBe(hand);
+  expect(room.remainingMs).toBe(200);
+  tick(room, online, 75000);
+  expect(room.match!.currentHandIndex).toBe(hand + 1);
+  expect(room.remainingMs).toBeNull();
 });

@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import { CloudStore, LEASE_MS } from './store.js';
 import type { Session, CloudRoom, RequestContext } from './store.js';
 import { createRoom, events, execute, fail, parseCommand, PublicError, tick } from './commands.js';
-import { TableEventArchiveError, RoomModeArchiveError, view } from '../apps/server/src/table.js';
+import {
+  startWhenReady,
+  TableEventArchiveError,
+  RoomModeArchiveError,
+  view,
+} from '../apps/server/src/table.js';
 import type { CommandAck, RoomEvent, RoomView } from '@nanjing-mahjong/shared-types';
 
 export interface Env {
@@ -105,7 +110,16 @@ async function snapshot(
     if (!room.members.some((m) => m?.session === session.token)) return null;
     const now = Date.now(),
       online = initial ? initial.online : await store.online(room.id, now);
-    if (tick(room, online, now, waking) && !(await store.saveClock(room, record.version))) continue;
+    const started = startWhenReady(room, online);
+    if (started) {
+      room.revision++;
+      room.clockAt = null;
+    }
+    if (
+      (started || tick(room, online, now, waking)) &&
+      !(await store.saveClock(room, record.version))
+    )
+      continue;
     return view(room, session.token, online, room.secret);
   }
   return fail('BUSY', '牌局正在同步，请稍后重试', 503);
@@ -150,7 +164,7 @@ async function command(
       if (cmd.roomId && !/^[0-9]{6,12}$/.test(cmd.roomId))
         fail('ROOM_CODE_INVALID', '自定义房间号须为 6～12 位数字');
       if (cmd.roomId && context.loaded) fail('ROOM_CODE_TAKEN', '这个房间号已被使用，请换一个');
-      room = createRoom(session.token, cmd.name!.trim(), cmd.ruleSetId);
+      room = createRoom(session.token, cmd.name!.trim(), cmd.ruleSetId, cmd.practice);
       if (cmd.roomId) room.id = cmd.roomId;
       version = null;
       nextRoom = room.id;

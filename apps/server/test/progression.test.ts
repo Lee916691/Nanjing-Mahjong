@@ -1,10 +1,93 @@
 import { describe, expect, it } from 'vitest';
 import { createGame, createNanjingMahjongDeck } from '@nanjing-mahjong/game-core';
 import type { TileId, OrdinaryHandTile, FlowerTile } from '@nanjing-mahjong/game-core';
-import { newRoom, start, apply, advance, nextHand, choices } from '../src/table.js';
+import {
+  newRoom,
+  newPracticeRoom,
+  start,
+  apply,
+  advance,
+  tickPractice,
+  confirmNextHand,
+  nextHand,
+  choices,
+  view,
+} from '../src/table.js';
 const deck = createNanjingMahjongDeck();
 const tile = (id: TileId) => deck.find((t) => t.id === id) as OrdinaryHandTile;
 describe('complete match progression', () => {
+  it('publishes one bot discard per 900 ms and waits while the owner is away', () => {
+    const room = newPracticeRoom('human', '练习玩家');
+    room.match = {
+      ...room.match!,
+      currentHand: {
+        ...createGame({ dealerIndex: 1 }),
+        phase: 'playing',
+        turnStage: 'waiting-for-discard',
+        pendingAction: { type: 'discard', playerIndex: 1, seat: 'south' },
+        wall: [tile('tong-9-4'), tile('tiao-9-4'), tile('wan-9-4')],
+      },
+    };
+    room.match!.currentHand.players[1] = {
+      ...room.match!.currentHand.players[1]!,
+      hand: [tile('wan-1-1')],
+    };
+    delete room.practiceTurnAt;
+    const online = new Set(['human']);
+    const discards = () =>
+      room.match!.currentHand.players.reduce(
+        (count, player) => count + player.discardPile.length,
+        0,
+      );
+    expect(tickPractice(room, online, 1000)).toBe(true);
+    expect(room.practiceTurnAt).toBe(1900);
+    expect(tickPractice(room, online, 1899)).toBe(false);
+    expect(tickPractice(room, new Set(), 1900)).toBe(false);
+    expect(discards()).toBe(0);
+    expect(tickPractice(room, online, 1900)).toBe(true);
+    expect(discards()).toBe(1);
+    expect(room.practiceTurnAt).toBe(2800);
+    expect(tickPractice(room, online, 2799)).toBe(false);
+    expect(tickPractice(room, online, 2800)).toBe(true);
+    expect(discards()).toBe(2);
+  });
+
+  it('finishes a full practice match with only the human making external decisions', () => {
+    const room = newPracticeRoom('human', '练习玩家');
+    const online = new Set(['human']);
+    const secret = 'test-secret';
+    const reviews = new Set<number>();
+    for (let step = 0; step < 8000 && room.status === 'playing'; step++) {
+      if (room.practiceTurnAt !== undefined) {
+        tickPractice(room, online, room.practiceTurnAt);
+        continue;
+      }
+      const state = view(room, 'human', online, secret);
+      expect(state.paused).toBe(false);
+      if (state.result) {
+        expect(state.nextHandReady).toEqual([1, 2, 3]);
+        reviews.add(state.hand);
+        confirmNextHand(room, 0, state.nextHandToken, online, secret);
+        continue;
+      }
+      const offered = choices(room, 0, secret);
+      const choice = offered.find((item) => item.view.kind === 'hu') ?? offered[0];
+      expect(choice, `practice hand ${state.hand}, ${state.phase}`).toBeDefined();
+      if (choice!.action.type === 'SUBMIT_REACTION') {
+        room.reactions['0'] = choice!.action.responseType;
+      } else {
+        apply(room, choice!.action);
+        room.epoch++;
+      }
+      advance(room);
+    }
+    expect(room.status).toBe('completed');
+    expect(room.match!.effectiveDealerTurn).toBe(16);
+    expect(room.match!.completedHands.length).toBeGreaterThanOrEqual(16);
+    expect(reviews.size).toBe(room.match!.completedHands.length - 1);
+    expect(room.match!.cumulativeScores.reduce((sum, score) => sum + score, 0)).toBe(4000);
+  });
+
   it('resolves sixteen hands through legal discard/reaction actions and ends automatically', () => {
     const room = newRoom('one', '玩家');
     start(room);
@@ -63,7 +146,7 @@ describe('complete match progression', () => {
       expect(room.match!.cumulativeScores.reduce((a, b) => a + b)).toBe(4000);
       if (turn < 16) {
         expect(room.status).toBe('playing');
-        expect(room.remainingMs).toBe(45000);
+        expect(room.remainingMs).toBe(15000);
         expect(room.match!.effectiveDealerTurn).toBe(turn + 1);
         nextHand(room);
         expect(room.match!.currentHandIndex).toBe(turn);

@@ -1,4 +1,5 @@
 import type { RoomView, TableEvent } from '@nanjing-mahjong/shared-types';
+import { newDiHuSeats } from './table-notifications';
 export { collectTableEvents as collectTableFeedback } from './table-notifications';
 
 export type TableSound =
@@ -9,6 +10,16 @@ export type TableSound =
   | 'gang'
   | 'hu'
   | 'self-draw'
+  | 'flower-kong'
+  | 'declare-di-hu'
+  | 'rob-bu-gang'
+  | 'hua-kai'
+  | 'gang-kai'
+  | 'four-winds-gathered'
+  | 'two-mouths'
+  | 'three-mouths'
+  | 'package'
+  | 'three-pure'
   | 'special'
   | 'draw'
   | 'match-end';
@@ -20,7 +31,11 @@ export interface TableFeedback {
   tileId?: string;
 }
 
-export function soundForEvent(event: TableEvent): TableSound | null {
+export function soundForEvent(
+  event: TableEvent,
+  scores: RoomView['scores'] = [],
+  winnerSeat?: number,
+): TableSound | null {
   switch (event.type) {
     case 'hand-started':
       return 'deal';
@@ -35,10 +50,29 @@ export function soundForEvent(event: TableEvent): TableSound | null {
     case 'bu-gang':
       return 'gang';
     case 'special-rule-confirmed':
+      return event.rule === 'follow-discard' ? 'special' : event.rule;
     case 'mouth-locked':
-      return 'special';
-    case 'hu':
-      return event.summary === '自摸胡' ? 'self-draw' : 'hu';
+      return event.mouths === 2 ? 'two-mouths' : 'three-mouths';
+    case 'hu': {
+      const reasons = scores
+        .filter(
+          (score) =>
+            score.hand === event.hand && score.transfers.some(({ to }) => to === winnerSeat),
+        )
+        .flatMap((score) => score.reason.split('、'));
+      if (
+        reasons.includes('three-mouth') ||
+        reasons.includes('three-pure') ||
+        event.summary === '三嘴胡牌' ||
+        event.summary === '三清胡牌'
+      )
+        return 'package';
+      if (event.summary === '抢补杠胡') return 'rob-bu-gang';
+      if (event.summary !== '自摸胡') return 'hu';
+      if (reasons.includes('hua-kai')) return 'hua-kai';
+      if (reasons.includes('gang-kai')) return 'gang-kai';
+      return 'self-draw';
+    }
     case 'draw':
       return 'draw';
     case 'score-changed':
@@ -48,12 +82,28 @@ export function soundForEvent(event: TableEvent): TableSound | null {
   }
 }
 
+export function latestDiscardTile(room: RoomView) {
+  if (room.lastDiscard) return room.lastDiscard;
+  // The engine clears lastDiscard when the next player draws. Use public history for the marker.
+  const latest = [...room.tableEvents]
+    .reverse()
+    .find(
+      (event) =>
+        event.hand === room.hand &&
+        (event.type === 'tile-discarded' || event.type === 'peng' || event.type === 'ming-gang'),
+    );
+  if (latest?.type !== 'tile-discarded') return undefined;
+  const tile = room.players[latest.seat]?.discards.at(-1);
+  if (tile?.family === latest.tile.family && tile.label === latest.tile.label) return tile;
+  return undefined;
+}
+
 export function visualForEvent(event: TableEvent, room: RoomView): TableFeedback | null {
   const base = { id: event.id, hand: event.hand };
   switch (event.type) {
     case 'tile-discarded': {
       const tile = room.players[event.seat]?.discards.at(-1);
-      return tile?.id === room.lastDiscard?.id &&
+      return tile?.id === latestDiscardTile(room)?.id &&
         tile?.family === event.tile.family &&
         tile?.label === event.tile.label
         ? { ...base, kind: 'discard', seat: event.seat, tileId: tile.id }
@@ -72,6 +122,39 @@ export function visualForEvent(event: TableEvent, room: RoomView): TableFeedback
       // Special rules/locks use the existing notice's emphasis, with no second message.
       return null;
   }
+}
+
+function flowerVoiceEvents(events: readonly TableEvent[]): Set<number> {
+  const spoken = new Set<number>();
+  let openingHand: number | undefined;
+  let previousFlower: { hand: number; seat: number } | undefined;
+  for (const event of events) {
+    if (event.type === 'flower-replaced') {
+      if (
+        event.hand !== openingHand &&
+        (event.hand !== previousFlower?.hand || event.seat !== previousFlower.seat)
+      )
+        spoken.add(event.id);
+      previousFlower = event;
+      continue;
+    }
+    if (event.type === 'hand-started') openingHand = event.hand;
+    if (
+      event.type === 'tile-discarded' ||
+      event.type === 'an-gang' ||
+      event.type === 'ming-gang' ||
+      event.type === 'bu-gang'
+    )
+      openingHand = undefined;
+    // A draw event separates individual flowers within one replacement chain.
+    if (
+      event.type !== 'tile-drawn' ||
+      event.hand !== previousFlower?.hand ||
+      event.seat !== previousFlower.seat
+    )
+      previousFlower = undefined;
+  }
+  return spoken;
 }
 
 export function readSoundMuted(): boolean {
@@ -137,7 +220,7 @@ export function createTableAudio(
       audio.volume = sound === 'discard' ? 0.25 : 0.45;
       audio.onended = audio.onerror = finish;
       // Bound loading/playback even if the browser never reports completion.
-      timer = setTimeout(finish, 1200);
+      timer = setTimeout(finish, 2000);
       void audio.play().catch(finish);
     } catch {
       active = null;
@@ -153,16 +236,28 @@ export function createTableAudio(
       muted = value;
       if (muted) clear();
     },
-    enqueue(events: TableEvent[], matchEnded = false) {
+    enqueue(events: TableEvent[], room?: RoomView, previous: RoomView | null = null) {
       if (muted || !activated || !isVisible()) return;
-      for (const event of events) {
-        const sound = soundForEvent(event);
-        if (!sound) continue;
-        if (event.type === 'hu') {
-          queue.push(...Array.from(new Set(event.winnerSeats), () => sound));
-        } else queue.push(sound);
+      if (room) {
+        queue.push(...newDiHuSeats(room, previous).map(() => 'declare-di-hu' as const));
       }
-      if (matchEnded) queue.push('match-end');
+      let flowers: Set<number> | undefined;
+      for (const event of events) {
+        if (event.type === 'flower-replaced') {
+          flowers ??= flowerVoiceEvents(room?.tableEvents ?? events);
+          if (!flowers.has(event.id)) continue;
+        }
+        if (event.type === 'hu') {
+          for (const seat of new Set(event.winnerSeats)) {
+            const sound = soundForEvent(event, room?.scores, seat);
+            if (sound) queue.push(sound);
+          }
+        } else {
+          const sound = soundForEvent(event);
+          if (sound) queue.push(sound);
+        }
+      }
+      if (previous?.status === 'playing' && room?.status === 'completed') queue.push('match-end');
       next();
     },
     clear,

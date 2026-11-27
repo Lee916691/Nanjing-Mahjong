@@ -949,3 +949,56 @@
     }
   }
 }
+
+.win-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 1.5em;
+  height: 1.5em;
+  border: 2px solid #f1ce84;
+  border-radius: 24%;
+  background: #8b3225;
+  color: #fff0c3;
+  font:
+    800 22px/1 'Noto Serif SC',
+    SimSun,
+    serif;
+  box-shadow: 0 2px 5px #13231a80;
+}
+.table--jinling .win-mark {
+  width: 51px;
+  height: 51px;
+  font-size: 34px;
+}
+.revealed-hand .winning-face {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-inline-start: 5px;
+}
+.winning-face .tile {
+  outline: 2px solid #eab751;
+  outline-offset: -2px;
+}
+.opponent-hand.revealed-hand {
+  --mini-w: 18px;
+  --mini-h: 25px;
+  z-index: 2;
+}
+.revealed-hand .tile {
+  animation: lay-winning-tiles 300ms ease-out both;
+  transform-origin: center bottom;
+}
+@keyframes lay-winning-tiles {
+  from {
+    transform: perspective(160px) rotateX(-76deg);
+  }
+  to {
+    transform: perspective(160px) translateY(-3px) rotateX(8deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .revealed-hand .tile {
+    animation: none;
+  }
+}

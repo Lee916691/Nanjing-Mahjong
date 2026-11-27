@@ -2,7 +2,13 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
 import { apply, view } from '../../apps/server/src/table';
-import { anGangRoom, buGangRoom } from '../../apps/server/test/event-fixture';
+import {
+  anGangRoom,
+  buGangRoom,
+  eventRoom,
+  ordinary,
+  setEventHand,
+} from '../../apps/server/test/event-fixture';
 import { MahjongTable } from '../../apps/web/src/MahjongTable';
 import { MahjongTile } from '../../apps/web/src/MahjongTile';
 import { classicGlyphs } from '../../apps/web/src/assets/classic-glyphs';
@@ -29,7 +35,7 @@ it('renders the same public concealed kong back/face/face/back for all seats', (
         readable: (s) => s,
       }),
     );
-    const meld = html.match(/<div class="meld" aria-label="暗杠 1万">(.*?)<\/div>/s)![1]!;
+    const meld = html.match(/<div class="meld"[^>]* aria-label="暗杠 1万"[^>]*>(.*?)<\/div>/s)![1]!;
     expect([...meld.matchAll(/aria-label="(牌背|1万)"/g)].map((match) => match[1])).toEqual([
       '牌背',
       '1万',
@@ -60,7 +66,7 @@ it('uses public faces for the original numeric artwork without entity IDs', () =
   }
 });
 
-it('keeps the claimed peng tile rotated using its public index without entity IDs', () => {
+it('locates a claimed peng tile using its public index without entity IDs', () => {
   const room = buGangRoom();
   const html = renderToStaticMarkup(
     createElement(MahjongTable, {
@@ -73,4 +79,26 @@ it('keeps the claimed peng tile rotated using its public index without entity ID
   );
   expect(html).toContain('class="meld-slot called"');
   expect(html).not.toContain('meld-1');
+});
+
+it('projects only the public draw marker for ordinary and replacement draws', () => {
+  const tile = ordinary('wan-7-4');
+  const room = eventRoom();
+  setEventHand(room, 0, [tile]);
+  const game = room.match!.currentHand;
+  for (const source of ['initial-dealer', 'wall-head', 'bu-gang-tail'] as const) {
+    game.selfDrawProvenance = { playerIndex: 0, tileId: tile.id, source };
+    const opponentView = view(room, 'p1', online, 'public-tiles');
+    const player = opponentView.players[0]!;
+    expect(player.hand).toBeUndefined();
+    expect(player.drawnTileId).toBeUndefined();
+    expect(player.hasDrawnTile).toBe(source === 'initial-dealer' ? undefined : true);
+    expect(JSON.stringify(opponentView)).not.toContain(tile.id);
+    expect(view(room, 'p0', online, 'public-tiles').players[0]!.drawnTileId).toBe(tile.id);
+  }
+  game.turnStage = 'waiting-for-draw';
+  expect(view(room, 'p1', online, 'public-tiles').players[0]!.hasDrawnTile).toBeUndefined();
+  game.turnStage = 'waiting-for-discard';
+  game.selfDrawProvenance = undefined;
+  expect(view(room, 'p1', online, 'public-tiles').players[0]!.hasDrawnTile).toBeUndefined();
 });

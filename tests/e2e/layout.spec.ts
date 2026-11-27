@@ -283,7 +283,7 @@ test('four-sided table stays readable with full rivers, melds, flowers and a dra
     await expect(page.getByRole('dialog', { name: '本局结算', exact: true })).toBeVisible();
     await expect(page.locator('.hand-result code')).toHaveText('(10+10+6+2)×2=56');
     await expect(page.locator('.hand-result')).toContainText('缺一 1 花');
-    await expect(page.locator('.result-bottom')).toContainText(/4[345] 秒后开始下一手/);
+    await expect(page.locator('.result-bottom')).toContainText(/1[345] 秒后自动开始/);
     await page.screenshot({ path: testInfo.outputPath('table-settlement.png'), fullPage: true });
     await page.getByRole('button', { name: '查看牌桌', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '本局结算', exact: true })).toHaveCount(0);

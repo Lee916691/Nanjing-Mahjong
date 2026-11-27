@@ -65,8 +65,13 @@ for (const selfDraw of [false, true]) {
       await expect(actor.getByRole('button', { name: /^(暗杠|明杠|碰)/ })).toHaveCount(0);
       if (!selfDraw) {
         await expect(actor.getByRole('button', { name: '过', exact: true })).toBeVisible();
-        await expect(actor.locator('.response-source')).toHaveAttribute('data-seat', '2');
+        await expect(actor.locator('.turn-banner')).toHaveText('请选择响应操作');
         await expect(actor.locator('.last-discard-tile')).toBeVisible();
+        const discarder = pages[2]!;
+        await expect(discarder.locator('.last-discard-tile')).toBeVisible();
+        await expect(
+          discarder.locator('.turn-banner, .response-source, .player-badge.active'),
+        ).toHaveCount(0);
         await actor.screenshot({ path: info.outputPath('phone-response.png') });
       }
       await actor.getByRole('button', { name: selfDraw ? '自摸胡' : '胡', exact: true }).click();

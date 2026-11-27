@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="jade-resin" x2=".28" y2="1">
+      <stop stop-color="#609879" />
+      <stop offset=".32" stop-color="#497c63" />
+      <stop offset="1" stop-color="#275440" />
+    </linearGradient>
+    <linearGradient id="ivory-top" x2=".2" y2="1">
+      <stop stop-color="#fff7da" />
+      <stop offset=".72" stop-color="#e9dfba" />
+      <stop offset="1" stop-color="#cbbb94" />
+    </linearGradient>
+    <linearGradient id="ivory-edge" x2=".6" y2="1">
+      <stop stop-color="#e1d4b2" />
+      <stop offset=".75" stop-color="#c0af8c" />
+      <stop offset="1" stop-color="#a59979" />
+    </linearGradient>
+    <path id="foot-across" d="M-11 0H9l3-6H-8Z" />
+    <path id="foot-side" d="m-6-2 15 2 6-13-15-2Z" />
+    <g id="upright-across" stroke-linejoin="round">
+      <path d="M-10.8-24.8 9-25l3-5.6v23.7Q12-5.9 11.5-5L9.4-.8Q9 0 7.8 0H-9.6q-1.4-.1-1.4-2Z" fill="#234735" />
+      <path d="M9.1-24.7 12-30v23.2l-2.9 6Z" fill="url(#ivory-edge)" />
+      <path d="m-10.9-25 2.2-5.8q.5-1.2 1.9-1.2H10q2 0 1.8 1.5L9.2-24Z" fill="url(#ivory-top)" />
+      <path d="m-10.4-26.6 20.5-.1-.9 2.8h-20Z" fill="#83a68a" />
+      <path d="m-10.4-26.5 1.9-4.7" stroke="#979778" stroke-width=".75" />
+      <path d="M-10.9-24.8q0-1 1.4-1H7.8q1.5 0 1.5 1.4v22.6q0 1.5-1.6 1.5H-9.2q-1.7 0-1.7-1.8Z" fill="url(#jade-resin)" />
+      <rect x="-8.7" y="-23.6" width="15.9" height="21" rx="1.7" fill="none" stroke="#b5cfab" stroke-opacity=".31" stroke-width=".8" />
+      <path d="M-9.5-25.1h17M-7.4-31.4H10" fill="none" stroke="#fff6d6" stroke-opacity=".69" stroke-width=".8" />
+      <path d="M-9.8-1q.2.6 1.3.6H7.6" fill="none" stroke="#172f25" stroke-width="1" />
+    </g>
+    <g id="upright-side" stroke-linejoin="round">
+      <path d="M-5.9-27.2.1-40q.3-.8 1.3-.6l12.6 1.7q1.1.1 1.1 1.4v23.6q0 1-.5 1.8L9.7-.8Q9.2.2 8 0L-4.5-1.7q-1.5-.2-1.5-1.8Z" fill="#2a4d3b" />
+      <path d="m-5.7-27.3 14.8 1.9v23.8q0 1.3-1.5 1.2L-4.7-2q-1.1-.2-1.1-1.5Z" fill="url(#ivory-edge)" />
+      <path d="m6-25.9 3.2.5v24.3l-3.2-.5Z" fill="#4d7157" />
+      <path d="m9.1-25.5 5.9-12.6v24.2q0 .9-.5 1.8L9.1-.8Z" fill="url(#jade-resin)" />
+      <path d="m10.5-25 3.2-7v17.8l-3.2 7Z" fill="none" stroke="#aac5a5" stroke-width=".6" stroke-opacity=".46" />
+      <path d="m-5.9-27.3 6-12.8q.4-.9 1.5-.7l12.4 1.7q1.4.2.8 1.4L9.1-25.3Z" fill="url(#ivory-top)" />
+      <path d="m6-25.7 5.9-13.6 2.1.3q1.4.2.8 1.4L9.1-25.3Z" fill="#81a38a" />
+      <path d="m-4.8-27.4 10.4 1.5M.9-40.1l10.1 1.4" fill="none" stroke="#fff8dd" stroke-width=".85" />
+      <path d="m-4.7-2.7 11.6 1.6" fill="none" stroke="#988b6b" stroke-width=".8" />
+    </g>
+  </defs>
+  <symbol id="river-art" viewBox="0 0 300 100">
+    <g fill="none" stroke="currentColor" stroke-width="1.2">
+      <path
+        d="M0 67q40-34 90-11t100 4 110-18M0 73q40-34 90-11t100 4 110-18M0 79q40-34 90-11t100 4 110-18M0 85q40-34 90-11t100 4 110-18M0 91q40-34 90-11t100 4 110-18"
+      />
+    </g>
+  </symbol>
+  <symbol id="av0" viewBox="0 0 64 64">
+    <rect width="64" height="64" fill="#688a7b" />
+    <circle cx="44" cy="18" r="9" fill="#eed7a6" />
+    <path d="M0 40 21 14 45 46 64 32v32H0" fill="#365e55" />
+    <path d="m0 51 16-9 8 3 18-10 22 10v19H0" fill="#173f38" />
+    <path
+      d="M-2 52q15-6 35-1t34-2m-50 8q14-4 29-1"
+      fill="none"
+      stroke="#b0bc9e"
+      stroke-width="2"
+    />
+  </symbol>
+  <symbol id="av1" viewBox="0 0 64 64">
+    <rect width="64" height="64" fill="#ba8966" />
+    <circle cx="21" cy="20" r="10" fill="#f4d7a7" />
+    <path d="m-4 42 18-11 13 9 20-15 21 18v22H0" fill="#845948" />
+    <path d="M0 48q28-9 64-5v21H0" fill="#4a4540" />
+    <path d="M30 46h22l-5 4H34zm10-23v21H29z" fill="#f0d4a4" />
+    <path d="M14 55h13m2-2h22m-31 6h20" stroke="#a08469" />
+  </symbol>
+  <symbol id="av2" viewBox="0 0 64 64">
+    <rect width="64" height="64" fill="#869794" />
+    <circle cx="43" cy="15" r="8" fill="#e1d1ac" />
+    <path d="m0 34 16-10 28 18 20-8v30H0" fill="#516e6c" />
+    <path d="m0 44 19-8 32 13 13-6v21H0" fill="#304e50" />
+    <path d="m19 32 9-5 10 5h-6l3 4H21l3-4zm2 6h13l3 3H18z" fill="#d5c6a2" />
+    <path d="M23 42h9v8h-9zM27 24h2v4h-2z" fill="#cfc1a2" />
+  </symbol>
+  <symbol id="av3" viewBox="0 0 64 64">
+    <rect width="64" height="64" fill="#9c9672" />
+    <circle cx="44" cy="20" r="9" fill="#e8d1a3" />
+    <path d="M0 45q23-24 64-9v28H0" fill="#6b7658" />
+    <path d="M0 55q30-16 64-8v17H0" fill="#455941" />
+    <g fill="#314c3e">
+      <path d="m12 60 9-47 2-2-8 49zm10 0 11-39 2-1-9 40z" />
+      <path
+        d="M20 29q-8-1-11-13 10 5 11 13zm1-5q2-10 12-12-4 9-12 12zm-3 15Q8 38 4 26q11 4 14 13zm12-2q0-10 13-15-3 10-13 15z"
+      />
+    </g>
+  </symbol>
+</svg>

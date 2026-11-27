@@ -115,10 +115,6 @@ button.tile.selected:hover {
   letter-spacing: 1px;
   white-space: nowrap;
 }
-.sample-tiles .tile {
-  --tile-w: 55px;
-  --tile-h: 77px;
-}
 .game-shell {
   max-width: none;
   min-height: var(--screen-height);
@@ -633,24 +629,9 @@ button.tile.selected:hover {
   position: relative;
   height: var(--mini-h, 34px);
 }
-.meld-slot.called {
-  width: var(--mini-h, 34px);
-}
 .meld-slot > .tile-back {
   width: var(--mini-w, 26px);
   height: var(--mini-h, 34px);
-}
-.meld-slot.called > .tile {
-  transform: rotate(-90deg);
-  margin-left: calc((var(--mini-h, 34px) - var(--mini-w, 26px)) / 2);
-  margin-bottom: calc((var(--mini-w, 26px) - var(--mini-h, 34px)) / 2);
-}
-.added-kong {
-  position: absolute;
-  left: calc((var(--mini-h, 34px) - var(--mini-w, 26px)) / 2);
-  top: calc(5px - var(--mini-w, 26px));
-  transform: rotate(-90deg);
-  z-index: 2;
 }
 .self-open {
   --mini-w: 24px;

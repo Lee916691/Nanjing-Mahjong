@@ -77,7 +77,6 @@ async function table(url: string) {
     );
   for (const c of clients)
     expect((await send(c.socket, 'room:ready', { roomId, ready: true })).ok).toBe(true);
-  expect((await send(clients[0]!.socket, 'room:start', { roomId })).ok).toBe(true);
   await wait(() => clients.every((c) => c.state?.status === 'playing'));
   return { clients, roomId };
 }
@@ -86,7 +85,7 @@ describe('authoritative room service', () => {
     const app = await server();
     const players = await Promise.all([client(app.url), client(app.url), client(app.url)]);
     const commandId = randomUUID();
-    const args = { commandId, name: '双人房主', ruleSetId: 'nanjing-open-duo' };
+    const args = { commandId, name: '双人房主', roomId: '012345', ruleSetId: 'nanjing-open-duo' };
     const created = await send(players[0]!.socket, 'room:create', args);
     expect(created.ok).toBe(true);
     expect(await send(players[0]!.socket, 'room:create', args)).toEqual(created);
@@ -108,10 +107,20 @@ describe('authoritative room service', () => {
     expect(
       (await send(players[2]!.socket, 'room:join', { roomId, name: '第三人' })).error?.code,
     ).toBe('ROOM_FULL');
-    for (const player of players.slice(0, 2))
-      await send(player.socket, 'room:ready', { roomId, ready: true });
-    expect((await send(players[0]!.socket, 'room:start', { roomId })).ok).toBe(true);
-    await wait(() => players[0]!.state?.status === 'playing');
+    expect(roomId).toBe('012345');
+    const host = players[0]!;
+    const guest = players[1]!;
+    expect((await send(host.socket, 'room:ready', { roomId, ready: true })).ok).toBe(true);
+    host.socket.disconnect();
+    await wait(() => guest.state?.players[0]?.connected === false);
+    expect((await send(guest.socket, 'room:ready', { roomId, ready: true })).ok).toBe(true);
+    await wait(() => guest.state?.players[1]?.ready === true);
+    expect(guest.state?.status).toBe('waiting');
+    host.socket.connect();
+    await wait(() => host.state?.status === 'playing' && guest.state?.status === 'playing');
+    expect(host.state?.tableEvents.filter((event) => event.type === 'hand-started')).toHaveLength(
+      1,
+    );
     expect(players[0]!.state).toMatchObject({
       ruleSetId: 'nanjing-open-duo',
       totalEffectiveDealerTurns: 8,

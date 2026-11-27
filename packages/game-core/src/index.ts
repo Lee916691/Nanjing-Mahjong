@@ -126,6 +126,7 @@ export type {
 
 export { SEATS, createInitialPlayers } from './player.js';
 export { isValidHandResult, isValidPendingHuScoringEvent } from './hu.js';
+export { threePure } from './packages.js';
 export type { BuGangDrawProvenance, DiscardRecord, PlayerState, Seat } from './player.js';
 export type { Meld, MeldType } from './meld.js';
 

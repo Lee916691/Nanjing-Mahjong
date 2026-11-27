@@ -9,6 +9,7 @@ export function isSupportedRoomMode(room: RoomView): boolean {
     count > 0 &&
     Array.isArray(room.players) &&
     room.players.length === count &&
+    (room.practice === undefined || (room.practice === true && count === 4)) &&
     room.totalEffectiveDealerTurns === count * 4 &&
     index(room.self) &&
     index(room.host) &&
@@ -30,5 +31,6 @@ export function relativeSeat(room: RoomView, seat: number): number {
 }
 
 export function roomModeName(room: RoomView): string {
+  if (room.practice) return '四人练习';
   return room.ruleSetId === 'nanjing-open-duo' ? '双人敞开头' : '四人敞开头';
 }

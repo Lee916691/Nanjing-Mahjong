@@ -27,6 +27,8 @@ export interface PlayerGameView {
   hand?: TileView[];
   /** Only included in the receiving player's private view. */
   drawnTileId?: string;
+  /** A newly drawn tile is still standing apart in this opponent's hand. */
+  hasDrawnTile?: true;
   flowers: PublicTableTile[];
   melds: { kind: string; tiles: PublicTableTile[]; claimedTileIndex?: number; fromSeat?: number }[];
   discards: TileView[];
@@ -96,7 +98,7 @@ interface TableEventBase {
 export type TableEvent =
   | (TableEventBase & {
       type: 'special-rule-confirmed';
-      rule: 'flower-kong' | 'four-winds-gathered' | 'follow-discard';
+      rule: 'flower-kong' | 'four-winds-gathered' | 'follow-discard' | 'three-pure';
       seat: number;
     })
   | (TableEventBase & {
@@ -144,6 +146,7 @@ export type TableEvent =
     });
 export interface RoomView {
   ruleSetId: RoomRuleSetId;
+  practice?: true;
   totalEffectiveDealerTurns: number;
   id: string;
   revision: number;
@@ -171,6 +174,7 @@ export interface RoomView {
 }
 export interface RoomCommand {
   ruleSetId?: RoomRuleSetId;
+  practice?: true;
   commandId: string;
   roomId?: string;
   name?: string;

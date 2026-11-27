@@ -100,6 +100,7 @@ class SqlStatement {
 }
 const databases: SqlD1[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const db of databases) db.db.close();
   databases.length = 0;
 });
@@ -180,10 +181,87 @@ async function table(env: Env, duo = false) {
       expect((await command(env, c, 'room:ready', { roomId, ready: true })).body.ack.ok).toBe(true),
     ),
   );
-  expect((await command(env, clients[0]!, 'room:start', { roomId })).body.ack.ok).toBe(true);
+  const saved = (await new CloudStore(env.DB).room(roomId))!.room;
+  expect(saved.status).toBe('playing');
+  expect(saved.tableEvents.filter((event) => event.type === 'hand-started')).toHaveLength(1);
   return { clients, roomId };
 }
 describe('Sites D1 room service', () => {
+  it('starts a private four-seat practice room and restores it for the owner alone', async () => {
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const { env } = setup();
+    const owner = await client(env);
+    const visitor = await client(env);
+    for (const args of [
+      { ruleSetId: 'nanjing-open-duo' },
+      { roomId: '123456' },
+      { practice: false },
+    ]) {
+      const invalid = await command(env, owner, 'room:create', {
+        name: '玩家',
+        practice: true,
+        ...args,
+      });
+      expect(invalid.body.ack.error?.code).toBe('BAD_REQUEST');
+    }
+    const id = crypto.randomUUID();
+    const args = { name: '玩家', practice: true };
+    const started = await command(env, owner, 'room:create', args, id);
+    const roomId = started.body.ack.roomId!;
+    expect(started.body.state).toMatchObject({
+      practice: true,
+      status: 'playing',
+      ruleSetId: 'nanjing-open',
+      paused: false,
+    });
+    expect(started.body.state?.players.slice(1).map((player) => player?.name)).toEqual([
+      '人机 1',
+      '人机 2',
+      '人机 3',
+    ]);
+    expect(
+      started.body.state?.players.slice(1).every((player) => player?.connected && !player.hand),
+    ).toBe(true);
+    expect((await command(env, owner, 'room:create', args, id)).body.ack).toEqual(started.body.ack);
+    const denied = await command(env, visitor, 'room:join', { roomId, name: '访客' });
+    expect(denied.body.ack.error?.code).toBe('ROOM_NOT_FOUND');
+    expect(denied.body.state).toBeUndefined();
+    const restored = (await (await call(env, '/api/connect', owner)).json()) as { state: RoomView };
+    expect(restored.state).toMatchObject({ id: roomId, practice: true, paused: false });
+    let state = restored.state;
+    for (let step = 0; step < 400 && !state.result; step++) {
+      if (!state.actions.choices.length) {
+        expect(state.current).not.toBe(state.self);
+        now += 900;
+        state = ((await (await call(env, '/api/poll', owner)).json()) as { state: RoomView }).state;
+        continue;
+      }
+      const choice =
+        state.actions.choices.find(({ kind }) => kind === 'hu') ?? state.actions.choices[0];
+      expect(choice).toBeDefined();
+      const response = await command(env, owner, 'game:action', { roomId, token: choice!.token });
+      expect(response.body.ack.ok).toBe(true);
+      state = response.body.state!;
+    }
+    expect(state.result).toBeTruthy();
+    expect(state.nextHandReady).toEqual([1, 2, 3]);
+    const next = await command(env, owner, 'room:next-ready', {
+      roomId,
+      token: state.nextHandToken,
+    });
+    expect(next.body.state).toMatchObject({ hand: state.hand + 1, paused: false });
+    expect((await command(env, owner, 'room:end', { roomId })).body.ack.ok).toBe(true);
+    expect((await command(env, owner, 'room:rematch', { roomId })).body.state).toMatchObject({
+      practice: true,
+      status: 'playing',
+    });
+    expect((await command(env, owner, 'room:end', { roomId })).body.ack.ok).toBe(true);
+    expect((await command(env, owner, 'room:leave', { roomId })).body.state).toBeNull();
+    const archived = await new CloudStore(env.DB).room(roomId);
+    expect(archived?.room.members[0]).toBeNull();
+  });
+
   it('commits self-draw flowers once, rolls back failed receipts and restores two-player review confirmations', async () => {
     const { env, db } = setup();
     const { clients, roomId } = await table(env, true);
@@ -358,12 +436,21 @@ describe('Sites D1 room service', () => {
     expect((await command(env, clients[0]!, 'room:start', { roomId })).body.ack.error?.code).toBe(
       'NOT_READY',
     );
-    for (const c of clients.slice(0, 2))
-      await command(env, c!, 'room:ready', { roomId, ready: true });
-    const started = await command(env, clients[0]!, 'room:start', { roomId });
-    expect(started.body.ack.ok).toBe(true);
-    expect(started.body.state!.players).toHaveLength(2);
-    expect(started.body.state!.players[1]!.hand).toBeUndefined();
+    await command(env, clients[0]!, 'room:ready', { roomId, ready: true });
+    await call(env, '/api/disconnect', clients[0]!);
+    const readyId = crypto.randomUUID();
+    const waiting = await command(env, clients[1]!, 'room:ready', { roomId, ready: true }, readyId);
+    expect(waiting.body.state?.status).toBe('waiting');
+    const reconnect = await call(env, '/api/connect', clients[0]!);
+    const { state: started } = (await reconnect.json()) as { state: RoomView };
+    expect(started.status).toBe('playing');
+    expect(started.players).toHaveLength(2);
+    expect(started.players[1]!.hand).toBeUndefined();
+    const replay = await command(env, clients[1]!, 'room:ready', { roomId, ready: true }, readyId);
+    expect(replay.body.ack).toEqual(waiting.body.ack);
+    expect(
+      replay.body.state?.tableEvents.filter((event) => event.type === 'hand-started'),
+    ).toHaveLength(1);
     const stored = (await new CloudStore(env.DB).room(roomId))!.room;
     expect(stored).toMatchObject({ format: 2, ruleSetId: 'nanjing-open-duo', rules: 'V1.0.12' });
     const before = JSON.stringify(stored.match);
@@ -1007,7 +1094,6 @@ describe('Sites D1 room service', () => {
     expect((await command(env, clients[0]!, 'room:rematch', { roomId })).body.ack.ok).toBe(true);
     for (const c of clients)
       expect((await command(env, c, 'room:ready', { roomId, ready: true })).body.ack.ok).toBe(true);
-    expect((await command(env, clients[0]!, 'room:start', { roomId })).body.ack.ok).toBe(true);
     const next = (await store.room(roomId))!.room;
     expect(next.rules).toBe('V1.0.11');
     expect(next.match!.currentHand.legacyThreeMouth).toBeUndefined();
@@ -1070,7 +1156,6 @@ describe('Sites D1 room service', () => {
       expect((await command(env, client, 'room:ready', { roomId, ready: true })).body.ack.ok).toBe(
         true,
       );
-    expect((await command(env, clients[0]!, 'room:start', { roomId })).body.ack.ok).toBe(true);
     const restarted = (await new CloudStore(env.DB).room(roomId))!.room;
     expect(restarted.tableEvents[0]).toMatchObject({
       type: 'hand-started',
@@ -1430,7 +1515,7 @@ it('starts the next hand once after four concurrent confirmations and rejects st
   };
   advance(room);
   const hand = room.match!.currentHandIndex;
-  expect(room.remainingMs).toBe(45000);
+  expect(room.remainingMs).toBe(15000);
   db.db.prepare('UPDATE cloud_rooms SET body=? WHERE id=?').run(JSON.stringify(room), roomId);
   const token = reviewToken(room, room.secret);
   const outsider = await client(env);

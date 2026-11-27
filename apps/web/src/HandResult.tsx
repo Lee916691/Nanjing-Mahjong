@@ -1,5 +1,5 @@
 import type { RoomView } from '@nanjing-mahjong/shared-types';
-import { ScoreDetails } from './ScoreDetails';
+import { ScoreDetails, WinningHand } from './ScoreDetails';
 import { TableBroadcastDelta, TableBroadcastText } from './TableBroadcast';
 import type { TableBroadcast } from './table-broadcasts';
 
@@ -46,10 +46,15 @@ export function HandResult({
         : scores.flatMap((score) =>
             score.calculation?.winner === undefined ? [] : [score.calculation.winner],
           )));
+  const winnerScores = [...new Set(winners)].map((seat) => {
+    const awards = scores.filter((score) => score.calculation?.winner === seat);
+    return { seat, score: awards.find((score) => score.winningHand) ?? awards[0] };
+  });
   const name = (seat: number) =>
     room.players[seat]?.name ||
     (duo ? `玩家 ${seat + 1}` : `${['东', '南', '西', '北'][seat]}位玩家`);
   const title = isDraw ? '流局' : (settled?.summary ?? hu.at(-1)?.summary ?? room.result);
+  const discardSource = hu.find((event) => event.summary === '点炮胡')?.fromSeat;
   const centralBroadcast = broadcasts.find((cue) => cue.seat === undefined);
   const scoreBroadcast = broadcasts.find((cue) => cue.changes);
   const footerHint =
@@ -58,7 +63,7 @@ export function HandResult({
       : hint;
   return (
     <div
-      className="hand-result"
+      className={winnerScores.length ? 'hand-result hand-result--hu' : 'hand-result'}
       role="dialog"
       aria-labelledby="hand-result-title"
       onKeyDown={(event) => {
@@ -66,45 +71,77 @@ export function HandResult({
       }}
     >
       <div className="hand-result-content" tabIndex={0} aria-label="本手结算内容">
-        <div className="result-broadcast">
-          <span className="result-eyebrow">本手结算 · 第 {room.hand} 手</span>
-          {centralBroadcast &&
-            centralBroadcast.text !== title &&
-            centralBroadcast.kind !== 'settled' && <TableBroadcastText cue={centralBroadcast} />}
-        </div>
-        <h2
-          id="hand-result-title"
-          className={feedbackId === undefined ? undefined : 'feedback-target'}
-          data-feedback-id={feedbackId}
-        >
-          {title}
-        </h2>
-        {isDraw && (settled?.summary || draw?.summary) && (
-          <p className="result-summary">{settled?.summary ?? draw?.summary}</p>
-        )}
-        {!isDraw && (
-          <div className="result-winners">
-            {winners.length ? (
-              [...new Set(winners)].map((seat) => {
-                const score = scores.find((line) => line.calculation?.winner === seat);
-                const method = hu.find((event) => event.winnerSeats.includes(seat))?.summary;
-                return (
-                  <p key={seat}>
-                    胡牌玩家：<strong>{name(seat)}</strong>
-                    {(method || settled?.summary) && <span> · {method ?? settled?.summary}</span>}
-                    {score && <small>计分摘要：{readable(score.reason)}</small>}
-                    <TableBroadcastText
-                      cue={broadcasts.find((cue) => cue.kind === 'hu' && cue.seat === seat)}
-                    />
-                  </p>
-                );
-              })
-            ) : (
-              <p>当前快照未提供胡牌玩家或方式</p>
-            )}
+        <div className="jinling-result-head">
+          <div className="result-broadcast">
+            <span className="result-eyebrow">
+              {winnerScores.length > 1 ? '一炮多响' : '本手结算'} · 第 {room.hand} 手
+            </span>
+            {centralBroadcast &&
+              centralBroadcast.text !== title &&
+              centralBroadcast.kind !== 'settled' && <TableBroadcastText cue={centralBroadcast} />}
           </div>
-        )}
-        <div className={duo ? 'hand-deltas hand-deltas--duo' : 'hand-deltas'}>
+          <h2
+            id="hand-result-title"
+            className={feedbackId === undefined ? undefined : 'feedback-target'}
+            data-feedback-id={feedbackId}
+          >
+            {title}
+          </h2>
+          {isDraw && (settled?.summary || draw?.summary) && (
+            <p className="result-summary">{settled?.summary ?? draw?.summary}</p>
+          )}
+          {!isDraw && (
+            <div
+              className={
+                winnerScores.length > 1
+                  ? 'result-winners result-winners--multiple'
+                  : 'result-winners'
+              }
+            >
+              {winnerScores.length ? (
+                winnerScores.map(({ seat, score }) => {
+                  const method = hu.find((event) => event.winnerSeats.includes(seat))?.summary;
+                  const delta = settled?.changes.find((change) => change.seat === seat)?.delta;
+                  return (
+                    <article key={seat} className="result-winner">
+                      <div className="result-winner-heading">
+                        <span className="result-hu-seal" aria-hidden="true">
+                          胡
+                        </span>
+                        <strong className="result-winner-name">{name(seat)}</strong>
+                        {winnerScores.length > 1 && method && <span>{method}</span>}
+                        {score && <small>{readable(score.reason)}</small>}
+                        <TableBroadcastText
+                          cue={broadcasts.find((cue) => cue.kind === 'hu' && cue.seat === seat)}
+                        />
+                        {delta !== undefined && (
+                          <div className="result-winner-delta">
+                            <span>本手分差</span>
+                            <strong>
+                              {delta > 0 ? '+' : ''}
+                              {delta} 分
+                            </strong>
+                          </div>
+                        )}
+                      </div>
+                      {score?.winningHand ? (
+                        <WinningHand hand={score.winningHand} />
+                      ) : (
+                        <p className="result-missing-rack">当前记录未提供胡牌牌面</p>
+                      )}
+                    </article>
+                  );
+                })
+              ) : (
+                <p>当前快照未提供胡牌玩家或方式</p>
+              )}
+            </div>
+          )}
+        </div>
+        <div
+          className={duo ? 'hand-deltas hand-deltas--duo' : 'hand-deltas'}
+          aria-label="本手分差与累计分"
+        >
           {room.players.map((player, seat) => {
             const delta = settled?.changes.find((change) => change.seat === seat)?.delta;
             return (
@@ -114,6 +151,7 @@ export function HandResult({
                 className={room.self === seat ? 'result-self' : undefined}
               >
                 <span title={name(seat)}>{name(seat)}</span>
+                {discardSource === seat && <small className="result-discard-source">点炮</small>}
                 <small>本手变化</small>
                 <strong
                   className={
@@ -144,6 +182,7 @@ export function HandResult({
                   players={room.players}
                   readable={readable}
                   ruleSetId={room.ruleSetId}
+                  showWinningHand={!winnerScores.some((winner) => winner.score === score)}
                 />
               ))
             ) : (
@@ -155,6 +194,7 @@ export function HandResult({
       <div className="result-bottom">
         <span>{footerHint}</span>
         <div className="result-actions">
+          <button onClick={onClose}>查看牌桌</button>
           <button
             className="primary"
             disabled={!canConfirm || selfReady || !room.nextHandToken}
@@ -162,7 +202,6 @@ export function HandResult({
           >
             {selfReady ? '你已确认' : '确认下一手'} · {ready.length}/{room.players.length}
           </button>
-          <button onClick={onClose}>查看牌桌</button>
         </div>
       </div>
     </div>

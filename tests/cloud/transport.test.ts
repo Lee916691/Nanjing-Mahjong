@@ -80,7 +80,7 @@ it.each([0, 1, 2, 3])(
       socket.connect();
       await vi.advanceTimersByTimeAsync(150);
       expect(noticeIds).toEqual([1, 2]);
-      expect(sounds).toEqual(['discard', 'special']);
+      expect(sounds).toEqual(['discard', 'four-winds-gathered']);
       push.error(new Error('stream interrupted'));
       await vi.advanceTimersByTimeAsync(0);
       apply(room, { type: 'DISCARD_TILE', tileId: 'tong-9-4' });
@@ -94,7 +94,7 @@ it.each([0, 1, 2, 3])(
       expect(streams).toBeGreaterThan(1);
       expect(noticeIds).toEqual([1, 2, 5]);
       expect(feedbackIds).toEqual(current.tableEvents.map((event) => event.id));
-      expect(sounds).toEqual(['discard', 'special', 'discard']);
+      expect(sounds).toEqual(['discard', 'four-winds-gathered', 'discard']);
       expect(history!.records.map((record) => record.id)).toEqual(noticeIds);
       expect(history!.records[1]!.text).toBe('玩家0（东位）四风归齐成立');
     } finally {

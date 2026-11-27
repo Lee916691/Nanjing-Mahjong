@@ -8,6 +8,13 @@ export interface TableNotice {
   emphasis?: boolean;
 }
 
+export function newDiHuSeats(room: RoomView, previous: RoomView | null): number[] {
+  if (previous?.id !== room.id || previous.hand !== room.hand) return [];
+  return room.players.flatMap((player) =>
+    player?.diHu && !previous.players[player.seat]?.diHu ? [player.seat] : [],
+  );
+}
+
 export function notificationForEvent(
   event: TableEvent,
   players: RoomView['players'],
@@ -66,7 +73,7 @@ export function notificationForEvent(
       duration = 4800;
       break;
     case 'special-rule-confirmed':
-      text = `${name(event.seat)}${{ 'flower-kong': '花杠', 'four-winds-gathered': '四风归齐', 'follow-discard': '跟打一圈' }[event.rule]}成立`;
+      text = `${name(event.seat)}${{ 'flower-kong': '花杠', 'four-winds-gathered': '四风归齐', 'follow-discard': '跟打一圈', 'three-pure': '三清' }[event.rule]}成立`;
       duration = 4800;
       break;
     case 'mouth-locked':

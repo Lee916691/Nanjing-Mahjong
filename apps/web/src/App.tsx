@@ -10,7 +10,7 @@ import type {
 } from '@nanjing-mahjong/shared-types';
 import { isSupportedRoomMode, roomModeName } from './room-mode';
 
-import { MahjongTile as Tile } from './MahjongTile';
+import jinlingArt from './assets/jinling-table.svg?url&no-inline';
 import { MahjongTable } from './MahjongTable';
 import { ScoreDetails } from './ScoreDetails';
 import { TableNotification } from './TableNotification';
@@ -82,8 +82,8 @@ export function App() {
   const [roomId, setRoomId] = useState(
     () => new URLSearchParams(location.search).get('room') ?? '',
   );
-  const [page, setPage] = useState<'create' | 'join' | 'guide'>(() =>
-    new URLSearchParams(location.search).has('room') ? 'join' : 'create',
+  const [page, setPage] = useState<'home' | 'create' | 'join'>(() =>
+    new URLSearchParams(location.search).has('room') ? 'join' : 'home',
   );
   const [customCode, setCustomCode] = useState('');
   const [ruleSetId, setRuleSetId] = useState<RoomRuleSetId>('nanjing-open');
@@ -106,6 +106,12 @@ export function App() {
   const audio = useRef<ReturnType<typeof createTableAudio> | null>(null);
   if (!audio.current) audio.current = createTableAudio(soundMuted);
   const [feedbackQueue, setFeedbackQueue] = useState<TableFeedback[]>([]);
+  const [revealedSeats, setRevealedSeats] = useState<number[] | null>(null);
+  useEffect(() => {
+    if (!revealedSeats) return;
+    const timer = setTimeout(() => setRevealedSeats(null), 1200);
+    return () => clearTimeout(timer);
+  }, [revealedSeats]);
   const feedback = feedbackQueue[0];
   const { active: broadcasts, setQueue: setBroadcastQueue } = useTableBroadcasts();
   function toggleSound() {
@@ -116,14 +122,15 @@ export function App() {
     saveSoundMuted(next);
   }
   useEffect(() => {
-    if (!feedback) return;
+    if (!feedback || (revealedSeats && feedback.kind === 'result')) return;
     const timer = setTimeout(() => setFeedbackQueue((queue) => queue.slice(1)), 700);
     return () => clearTimeout(timer);
-  }, [feedback]);
+  }, [feedback, revealedSeats]);
   useEffect(() => {
     const activate = () => audio.current?.activate();
     const visibility = () => {
       if (document.visibilityState !== 'visible') {
+        setRevealedSeats(null);
         audio.current?.clear();
         setFeedbackQueue([]);
         setBroadcastQueue([]);
@@ -179,6 +186,7 @@ export function App() {
         });
         socket.on('disconnect', () => {
           setConnected(false);
+          setRevealedSeats(null);
           notificationCursor.current = createNotificationCursor();
           feedbackCursor.current = createNotificationCursor();
           audio.current?.clear();
@@ -226,16 +234,34 @@ export function App() {
           const events = collectTableFeedback(feedbackCursor.current, value).filter(
             (event) => event.hand === value.hand,
           );
+          if (
+            newHand ||
+            previous?.id !== value.id ||
+            !value.result ||
+            value.paused ||
+            value.status === 'ended'
+          ) {
+            setRevealedSeats(null);
+          }
+          if (
+            value.result &&
+            !value.paused &&
+            value.status !== 'ended' &&
+            document.visibilityState === 'visible'
+          ) {
+            const settled = events.find((event) => event.type === 'hand-settled');
+            const winners =
+              settled?.winnerSeats ??
+              events.flatMap((event) => (event.type === 'hu' ? event.winnerSeats : []));
+            if (winners.length) setRevealedSeats([...new Set(winners)]);
+          }
           const visuals = events.flatMap((event) => visualForEvent(event, value) ?? []);
           if (document.visibilityState === 'visible') {
             if (visuals.length) setFeedbackQueue((queue) => [...queue, ...visuals]);
             const cues = collectTableBroadcasts(events, value, livePrevious);
             if (cues.length) setBroadcastQueue((queue) => [...queue, ...cues]);
           }
-          audio.current?.enqueue(
-            events,
-            livePrevious?.status === 'playing' && value.status === 'completed',
-          );
+          audio.current?.enqueue(events, value, livePrevious);
           roomRef.current = value;
           setRoom(value);
           setRoomId(value.id);
@@ -246,6 +272,7 @@ export function App() {
         );
         socket.on('room:left', () => {
           setTableHistory(null);
+          setRevealedSeats(null);
           notificationCursor.current = createNotificationCursor();
           feedbackCursor.current = createNotificationCursor();
           audio.current?.clear();
@@ -257,6 +284,7 @@ export function App() {
           setAway(false);
           sessionStorage.removeItem('mj_away');
           setRoomId('');
+          setPage('home');
           history.replaceState(null, '', location.pathname);
         });
         if (sessionStorage.getItem('mj_away') !== '1' || !data.roomId) {
@@ -312,7 +340,7 @@ export function App() {
   const me = room?.players[room.self];
   const enabled = connected && !pending && !room?.paused;
   const finished = room?.status === 'completed' || room?.status === 'ended';
-  const playing = room?.status === 'playing' && !away;
+  const playing = (room?.status === 'playing' || !!revealedSeats) && !away;
   const duo = room?.ruleSetId === 'nanjing-open-duo';
   const seatsNeeded = room?.players.filter((player) => !player?.connected || !player.ready).length;
   useEffect(() => {
@@ -331,6 +359,13 @@ export function App() {
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
     };
   }, [playing, roomOptions]);
+  function openLobbyPage(next: typeof page) {
+    setPage(next);
+    setMessage('');
+    if (next === 'home' && new URLSearchParams(location.search).has('room')) {
+      history.replaceState(null, '', location.pathname);
+    }
+  }
   async function share() {
     const url = new URL(location.href);
     url.search = `?room=${room!.id}`;
@@ -350,42 +385,12 @@ export function App() {
     }
   }
   return (
-    <main ref={pageRoot} className={playing ? 'game-shell' : 'shell'}>
+    <main ref={pageRoot} className={playing ? 'game-shell' : 'shell jinling-lobby'}>
       <header className="header">
-        <a
-          href="/"
-          className="brand"
-          onClick={(e) => {
-            if (room) e.preventDefault();
-          }}
-        >
+        <div className="brand">
           <span className="brand-mark">南</span>
-          <span>
-            南京麻将<small>敞开头 · 好友局</small>
-          </span>
-        </a>
-        {!room && (
-          <nav className="lobby-nav" aria-label="大厅导航">
-            {(
-              [
-                ['create', '创建房间'],
-                ['join', '加入房间'],
-                ['guide', '玩法指南'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                aria-current={page === key ? 'page' : undefined}
-                onClick={() => {
-                  setPage(key);
-                  setMessage('');
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
-        )}
+          <span>南京麻将</span>
+        </div>
         <span className={connected ? 'connection online' : 'connection'}>
           {away
             ? '已暂离牌桌'
@@ -396,7 +401,7 @@ export function App() {
                 : '正在连接服务'}
         </span>
       </header>
-      {(!room || room.status === 'waiting' || away) && (
+      {(room?.status === 'waiting' || away) && (
         <SoundToggle muted={soundMuted} onToggle={toggleSound} />
       )}
       {message && (
@@ -432,142 +437,107 @@ export function App() {
             返回原房间
           </button>
         </section>
-      ) : !room && page === 'guide' ? (
-        <section className="guide-panel">
-          <span className="eyebrow">好友局指南</span>
-          <h1>落座之前，先聊两句。</h1>
-          <div className="guide-grid">
-            <article>
-              <b>01 · 约朋友</b>
-              <h2>一个号码，一张牌桌</h2>
-              <p>
-                创建房间后发送邀请链接，或让朋友输入房间号加入。自定义号码为 6～12
-                位数字，已使用的号码无法重复创建。
-              </p>
-            </article>
-            <article>
-              <b>02 · 开一将</b>
-              <h2>好友准备，房主开局</h2>
-              <p>
-                南京敞开头 V1.0.11。每人从 1000 分开始，一将按 16
-                个有效庄次推进；连庄时手数与庄次不同。
-              </p>
-              <p>
-                创建时也可选择双人敞开头 V1.0.12：完整144张、8个有效庄次，保留第8庄特殊续庄。
-                胡牌和包子收一份，自摸及按自摸结算的包子加2软花；暗杠付20分，跟打一圈和四风归齐停用。
-              </p>
-            </article>
-            <article>
-              <b>03 · 看结算</b>
-              <h2>胡什么，怎么算，都清楚</h2>
-              <p>
-                胡牌结算展示获胜牌面、胡张与逐项计分。单局结算保留 45
-                秒，付款关系可在结算明细中回看。
-              </p>
-            </article>
-            <article>
-              <b>04 · 安心续局</b>
-              <h2>断线等你，不替你出牌</h2>
-              <p>
-                掉线时全桌暂停，用原浏览器回来继续。不要清除浏览器数据；同一浏览器的另一个页面会接管座位。
-              </p>
-            </article>
-          </div>
-          <button className="primary" onClick={() => setPage('create')}>
-            去创建房间
-          </button>
-        </section>
       ) : !room ? (
-        <section className="landing">
-          <div className="intro">
-            <span className="eyebrow">一张牌桌，老友同坐</span>
-            <h1>
-              约好朋友，
-              <br />
-              开一将。
-            </h1>
-            <p>
-              熟悉的南京敞开头。发个链接，就能坐在一起。
-              <br />
-              无须注册，记分、补花与结算交给牌桌。
-            </p>
-            <div className="sample-tiles">
-              {[
-                { id: 'a', label: '南', family: 'wind' },
-                { id: 'b', label: '京', family: 'wind' },
-                { id: 'c', label: '麻', family: 'wan' },
-                { id: 'd', label: '将', family: 'wan' },
-              ].map((t) => (
-                <Tile key={t.id} tile={t} />
-              ))}
-            </div>
-            <div className="features">
-              <span>双人 / 四人好友房</span>
-              <span>完整 8 / 16 庄次</span>
-              <span>掉线可续局</span>
-            </div>
-          </div>
-          <form
-            className="entry-card"
-            onSubmit={(e) => {
-              e.preventDefault();
-              command(page === 'join' ? 'room:join' : 'room:create', {
-                name,
-                roomId: (page === 'join' ? roomId.trim() : customCode.trim()) || undefined,
-                ...(page === 'create' ? { ruleSetId } : {}),
-              });
-            }}
-          >
-            <span className="eyebrow">{page === 'join' ? '朋友正在等你' : '准备入座'}</span>
-            <h2>{page === 'join' ? '加入好友房间' : '创建一张牌桌'}</h2>
-            {page === 'create' && (
-              <>
-                <label htmlFor="room-mode">玩法模式</label>
-                <select
-                  id="room-mode"
-                  value={ruleSetId}
-                  onChange={(event) => setRuleSetId(event.target.value as RoomRuleSetId)}
-                  disabled={pending}
+        <section className="lobby-felt">
+          <svg className="lobby-river" viewBox="0 0 300 100" aria-hidden="true">
+            <use href={`${jinlingArt}#river-art`} />
+          </svg>
+          {page === 'home' ? (
+            <div className="lobby-home">
+              <div className="lobby-tiles" aria-hidden="true">
+                <span>金</span>
+                <span>陵</span>
+              </div>
+              <h1>金陵牌室</h1>
+              <div className="lobby-actions">
+                <button className="primary" onClick={() => openLobbyPage('create')}>
+                  创建房间
+                </button>
+                <button onClick={() => openLobbyPage('join')}>加入房间</button>
+                <button
+                  disabled={!connected || pending || Boolean(retry)}
+                  onClick={() =>
+                    command('room:create', {
+                      practice: true,
+                      name: name.trim() || '玩家',
+                      roomId: undefined,
+                    })
+                  }
                 >
-                  <option value="nanjing-open">四人敞开头 · 16个有效庄次</option>
-                  <option value="nanjing-open-duo">双人敞开头 · 8个有效庄次</option>
-                </select>
-              </>
-            )}
-            <label htmlFor="name">你的昵称</label>
-            <input
-              id="name"
-              maxLength={16}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="朋友们怎么称呼你？"
-              autoComplete="nickname"
-            />
-            <label htmlFor="room-code">{page === 'join' ? '房间号' : '自定义房间号（可选）'}</label>
-            <input
-              id="room-code"
-              value={page === 'join' ? roomId : customCode}
-              onChange={(e) =>
-                page === 'join' ? setRoomId(e.target.value) : setCustomCode(e.target.value)
-              }
-              maxLength={12}
-              minLength={6}
-              pattern={page === 'join' ? '[A-Za-z0-9_-]{6,12}' : '[0-9]{6,12}'}
-              required={page === 'join'}
-              inputMode={page === 'join' ? 'text' : 'numeric'}
-              placeholder={page === 'join' ? '输入好友分享的房间号' : '6～12 位数字，留空自动生成'}
-              autoComplete="off"
-            />
-            <p className="entry-hint">
-              {page === 'join'
-                ? '旧房间号区分大小写，请完整输入。玩法由房间决定，入座后显示。'
-                : '选个好记的号码，和朋友约好就入座。'}
-            </p>
-            <button className="primary" disabled={!connected || pending || !name.trim()}>
-              {pending ? '正在入座…' : page === 'join' ? '加入房间' : '创建房间'}
-            </button>
-            <p className="muted">同一浏览器刷新可恢复座位。复制房间链接即可邀请朋友。</p>
-          </form>
+                  四人练习
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="lobby-entry">
+              <button
+                className="lobby-back"
+                type="button"
+                onClick={() => openLobbyPage('home')}
+                disabled={pending}
+              >
+                <span aria-hidden="true">← </span>返回首页
+              </button>
+              <form
+                className="entry-card"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  command(page === 'join' ? 'room:join' : 'room:create', {
+                    name,
+                    roomId: (page === 'join' ? roomId.trim() : customCode.trim()) || undefined,
+                    ...(page === 'create' ? { ruleSetId } : {}),
+                  });
+                }}
+              >
+                <h1>{page === 'join' ? '加入房间' : '创建房间'}</h1>
+                {page === 'create' && (
+                  <>
+                    <label htmlFor="room-mode">玩法模式</label>
+                    <select
+                      id="room-mode"
+                      value={ruleSetId}
+                      onChange={(event) => setRuleSetId(event.target.value as RoomRuleSetId)}
+                      disabled={pending}
+                    >
+                      <option value="nanjing-open">四人敞开头 · 16个有效庄次</option>
+                      <option value="nanjing-open-duo">双人敞开头 · 8个有效庄次</option>
+                    </select>
+                  </>
+                )}
+                <label htmlFor="name">你的昵称</label>
+                <input
+                  id="name"
+                  maxLength={16}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="朋友们怎么称呼你？"
+                  autoComplete="nickname"
+                />
+                <label htmlFor="room-code">
+                  {page === 'join' ? '房间号' : '自定义房间号（可选）'}
+                </label>
+                <input
+                  id="room-code"
+                  value={page === 'join' ? roomId : customCode}
+                  onChange={(e) =>
+                    page === 'join' ? setRoomId(e.target.value) : setCustomCode(e.target.value)
+                  }
+                  maxLength={12}
+                  minLength={6}
+                  pattern={page === 'join' ? '[A-Za-z0-9_-]{6,12}' : '[0-9]{6,12}'}
+                  required={page === 'join'}
+                  inputMode={page === 'join' ? 'text' : 'numeric'}
+                  placeholder={
+                    page === 'join' ? '输入好友分享的房间号' : '6～12 位数字，留空自动生成'
+                  }
+                  autoComplete="off"
+                />
+                <button className="primary" disabled={!connected || pending || !name.trim()}>
+                  {pending ? '正在入座…' : page === 'join' ? '加入房间' : '创建房间'}
+                </button>
+              </form>
+            </div>
+          )}
         </section>
       ) : (
         <>
@@ -575,7 +545,9 @@ export function App() {
             <section className="room-bar">
               <div>
                 <span className="eyebrow">
-                  好友房 · {room.id} · {roomModeName(room)}
+                  {room.practice
+                    ? roomModeName(room)
+                    : `好友房 · ${room.id} · ${roomModeName(room)}`}
                 </span>
                 <h2>
                   {room.status === 'waiting'
@@ -586,13 +558,17 @@ export function App() {
                 </h2>
               </div>
               <div className="buttons">
-                <button onClick={() => void copyRoomId(room.id)}>复制房间号</button>
-                <button
-                  className={room.status === 'waiting' ? 'primary' : undefined}
-                  onClick={() => void share()}
-                >
-                  复制邀请链接
-                </button>
+                {!room.practice && (
+                  <>
+                    <button onClick={() => void copyRoomId(room.id)}>复制房间号</button>
+                    <button
+                      className={room.status === 'waiting' ? 'primary' : undefined}
+                      onClick={() => void share()}
+                    >
+                      复制邀请链接
+                    </button>
+                  </>
+                )}
                 <button className="room-options-trigger" onClick={() => setRoomOptions(true)}>
                   房间选项
                 </button>
@@ -603,7 +579,7 @@ export function App() {
             </section>
           )}
           {room.status === 'waiting' ? (
-            <section className="waiting">
+            <section className="waiting lobby-felt">
               <div className={duo ? 'seat-grid seat-grid--duo' : 'seat-grid'}>
                 {room.players.map((player, i) => (
                   <article
@@ -611,7 +587,15 @@ export function App() {
                     key={i}
                   >
                     <span className="seat-wind">
-                      {duo ? (i === room.self ? '你' : '对手') : seats[i]}
+                      {player ? (
+                        <svg viewBox="0 0 64 64" aria-hidden="true">
+                          <use href={`${jinlingArt}#av${i}`} />
+                        </svg>
+                      ) : duo ? (
+                        '席'
+                      ) : (
+                        seats[i]
+                      )}
                     </span>
                     <h3>{player?.name ?? '虚位以待'}</h3>
                     <p>
@@ -638,27 +622,12 @@ export function App() {
                 >
                   {me?.ready ? '取消准备' : '准备好了'}
                 </button>
-                {room.self === room.host && (
-                  <button
-                    disabled={!enabled || Boolean(seatsNeeded)}
-                    onClick={() => command('room:start')}
-                  >
-                    {duo ? '双人' : '四人'}开局
-                  </button>
-                )}
               </div>
-              {room.self === room.host ? (
-                <p className="muted centered" role="status">
-                  {seatsNeeded
-                    ? `还需 ${seatsNeeded} 人在线并准备`
-                    : `${duo ? '两人' : '四人'}已准备，可以开局`}
-                </p>
-              ) : (
-                <p className="muted centered">
-                  {duo ? '两人' : '四人'}
-                  在线并准备后，由房主开局。开局庄家随机，分数从 1000 开始。
-                </p>
-              )}
+              <p className="waiting-status" role="status">
+                {seatsNeeded
+                  ? `还需 ${seatsNeeded} 人在线并准备 · 全员准备后自动开局`
+                  : '正在开局…'}
+              </p>
             </section>
           ) : (
             <>
@@ -672,7 +641,7 @@ export function App() {
                   回来，座位和牌局已保留。
                 </div>
               )}
-              {finished ? (
+              {finished && !revealedSeats ? (
                 <section className="final-panel">
                   <SoundToggle muted={soundMuted} onToggle={toggleSound} />
                   <TableNotification notice={notificationsBlocked ? undefined : notification} />
@@ -740,6 +709,7 @@ export function App() {
                 </section>
               ) : (
                 <MahjongTable
+                  revealedSeats={revealedSeats}
                   soundMuted={soundMuted}
                   onToggleSound={toggleSound}
                   feedback={notificationsBlocked ? undefined : feedback}
@@ -794,8 +764,10 @@ export function App() {
               {room.self === room.host ? '你是房主' : '房主：' + room.players[room.host]?.name}
             </p>
             <div className="room-option-list">
-              <button onClick={() => void share()}>复制邀请链接</button>
-              {playing && <button onClick={() => void copyRoomId(room.id)}>复制房间号</button>}
+              {!room.practice && <button onClick={() => void share()}>复制邀请链接</button>}
+              {playing && !room.practice && (
+                <button onClick={() => void copyRoomId(room.id)}>复制房间号</button>
+              )}
               {playing && (
                 <button
                   onClick={() => {
@@ -832,8 +804,9 @@ export function App() {
             </div>
             {room.status === 'playing' && (
               <p className="muted">
-                暂离会保留座位并暂停牌局；房内每位玩家均可提前结束本将，已结算分数保留。30
-                分钟无人操作将自动解散房间。
+                {room.practice
+                  ? '暂离时练习会暂停。30 分钟无人操作将自动解散房间。'
+                  : '暂离会保留座位并暂停牌局；房内每位玩家均可提前结束本将，已结算分数保留。30 分钟无人操作将自动解散房间。'}
               </p>
             )}
           </section>
@@ -848,7 +821,11 @@ export function App() {
             aria-labelledby="leave-title"
           >
             <h2 id="leave-title">暂离房间？</h2>
-            <p>你将返回大厅，座位和牌局保留。其他玩家需要等待你回来，或提前结束本将。</p>
+            <p>
+              {room?.practice
+                ? '你将暂离牌桌，返回后可以继续这场练习。'
+                : '你将返回大厅，座位和牌局保留。其他玩家需要等待你回来，或提前结束本将。'}
+            </p>
             <div className="buttons">
               <button onClick={() => setConfirmLeave(false)}>继续打牌</button>
               <button
@@ -887,9 +864,7 @@ export function App() {
           </section>
         </div>
       )}
-      <footer>
-        南京麻将 · 敞开头好友局 <span>好友相聚，轻松一将</span>
-      </footer>
+      {room && <footer>南京麻将 · 敞开头好友局</footer>}
     </main>
   );
 }

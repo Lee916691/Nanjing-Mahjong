@@ -1,42 +1,100 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { createGame } from '@nanjing-mahjong/game-core';
 import { tableStatus } from '../../apps/web/src/table-status';
 import { MahjongTable } from '../../apps/web/src/MahjongTable';
-import { apply, view } from '../../apps/server/src/table';
-import { eventRoom, buGangRoom } from '../../apps/server/test/event-fixture';
+import { advance, apply, view } from '../../apps/server/src/table';
+import {
+  eventRoom,
+  buGangRoom,
+  ordinary,
+  setEventHand,
+} from '../../apps/server/test/event-fixture';
+import { twoPlayerRoom } from '../../apps/server/test/two-player-fixture';
 
 const online = new Set(['p0', 'p1', 'p2', 'p3']);
-const state = () => view(eventRoom(), 'p0', online, 'secret');
+const roomFactories = [
+  ['two-player', twoPlayerRoom],
+  ['four-player', eventRoom],
+] as const;
+const state = () => {
+  const room = eventRoom();
+  setEventHand(room, 0, [ordinary('wan-1-1')]);
+  return view(room, 'p0', online, 'secret');
+};
 
 describe('table state wording', () => {
-  it('distinguishes self, other player, automatic draw and unknown phases', () => {
+  it('shows the local turn and handles an unknown phase', () => {
     const room = state();
     expect(tableStatus(room, true, false).title).toBe('轮到你出牌');
     room.current = 1;
-    expect(tableStatus(room, true, false).title).toBe('等待 玩家1 出牌');
+    expect(tableStatus(room, true, false)).toEqual({ title: '', hint: '' });
     room.phase = 'waiting-for-draw';
-    expect(tableStatus(room, true, false).title).toBe('服务端正在处理摸牌');
+    expect(tableStatus(room, true, false)).toEqual({ title: '', hint: '' });
     room.phase = 'unknown';
     expect(tableStatus(room, true, false).title).toBe('正在同步牌局状态');
   });
 
-  it('distinguishes public response sources and uses only own available actions', () => {
-    const saved = buGangRoom();
+  it.each(roomFactories)('shows only private discard choices in a %s room', (_, create) => {
+    const saved = create();
+    saved.match!.currentHand = {
+      ...createGame({ ruleSetId: saved.ruleSetId }),
+      phase: 'playing',
+      turnStage: 'waiting-for-discard',
+      pendingAction: { type: 'discard', playerIndex: 0, seat: 'east' },
+      wall: [ordinary('tong-9-4')],
+    };
+    setEventHand(saved, 0, [ordinary('wan-7-4')]);
+    setEventHand(saved, 1, [ordinary('wan-7-1'), ordinary('wan-7-2')]);
+    const render = (room: ReturnType<typeof state>) =>
+      renderToStaticMarkup(
+        createElement(MahjongTable, {
+          room,
+          connected: true,
+          pending: false,
+          onAction: () => {},
+          readable: (value) => value,
+        }),
+      );
+
     apply(saved, { type: 'DISCARD_TILE', tileId: 'wan-7-4' });
-    const actor = view(saved, 'p0', online, 'secret');
-    expect(tableStatus(actor, true, false).title).toBe('玩家0已出7万 · 等待弃牌响应');
-    expect(tableStatus(actor, true, false).hint).toContain('等待其他玩家响应');
+    advance(saved);
+    const discarder = view(saved, 'p0', online, 'secret');
     const responder = view(saved, 'p1', online, 'secret');
-    expect(tableStatus(responder, true, false).hint).toBe('请选择响应操作');
+    expect(discarder.phase).toBe('waiting-for-reaction');
+    const responseHtml = render(responder);
+    expect(responseHtml).toContain('请选择响应操作');
+    expect(responseHtml).toContain('data-kind="peng"');
+    expect(responseHtml).toContain('data-kind="pass"');
+    if (discarder.players.length === 4) {
+      const bystander = view(saved, 'p2', online, 'secret');
+      expect(tableStatus(bystander, true, false)).toEqual({ title: '', hint: '' });
+      expect(render(bystander)).not.toContain('turn-banner');
+    }
+
+    saved.reactions['1'] = 'pass';
+    advance(saved);
+    const opponentTurn = view(saved, 'p0', online, 'secret');
+    expect(opponentTurn.phase).toBe('waiting-for-discard');
+    expect(opponentTurn.current).toBe(1);
+    for (const room of [discarder, opponentTurn]) {
+      const html = render(room);
+      expect(html).toContain('最新弃牌');
+      expect(html).not.toMatch(/turn-banner|response-source|行动中|data-kind="(?:peng|pass)"/);
+    }
+  });
+
+  it('keeps the public rob-kong declaration and handles views with no window metadata', () => {
     const kong = buGangRoom();
     apply(kong, { type: 'DECLARE_BU_GANG', playerIndex: 0, meldId: 'meld-1' });
     const rob = view(kong, 'p1', online, 'secret');
     rob.lastDiscard = { id: 'old', label: '9筒', family: 'tong' };
     expect(tableStatus(rob, true, false).title).toBe('玩家0声明补杠 · 等待抢补杠胡响应');
     delete rob.responseWindow;
-    expect(tableStatus(rob, true, false).title).toBe('等待牌桌响应');
-    expect(tableStatus(rob, true, false).title).not.toContain('9筒');
+    expect(tableStatus(rob, true, false)).toEqual({ title: '请选择响应操作', hint: '' });
+    rob.actions.choices = [];
+    expect(tableStatus(rob, true, false)).toEqual({ title: '', hint: '' });
   });
 
   it('prioritizes disconnect, pause, submission and unknown confirmation', () => {
@@ -55,6 +113,7 @@ describe('table state wording', () => {
     const room = state();
     room.phase = 'waiting-for-di-hu-decision';
     room.current = null;
+    room.actions.choices = [];
     expect(tableStatus(room, true, false).hint).toBe('等待开局确认完成');
     room.actions.choices = [{ kind: 'di-hu', label: '报地胡', token: 'private-token' }];
     expect(tableStatus(room, true, false).hint).toBe('请选择报地胡或不报');

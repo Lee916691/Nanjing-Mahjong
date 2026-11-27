@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RoomView, TableEvent, TableScoreChange } from '@nanjing-mahjong/shared-types';
+import { newDiHuSeats } from './table-notifications';
 
 export interface TableBroadcast {
   id: string;
@@ -144,6 +145,9 @@ export function collectTableBroadcasts(
       case 'mouth-locked':
         displays.push({ id, text: event.mouths === 2 ? '锁两嘴' : '锁三嘴', seat: event.seat });
         break;
+      case 'special-rule-confirmed':
+        if (event.rule === 'three-pure') displays.push({ id, text: '三清', seat: event.seat });
+        break;
       case 'score-changed':
         if (!event.reason.split('、').some((value) => terminalReasons.has(value))) {
           scores.push({ ...event, changes: event.changes.filter(({ delta }) => delta !== 0) });
@@ -219,17 +223,8 @@ export function collectTableBroadcasts(
         seat: room.responseWindow.actorSeat,
       });
     }
-    if (previous.hand === room.hand) {
-      for (const player of room.players) {
-        if (player?.diHu && !previous.players[player.seat]?.diHu) {
-          displays.push({
-            id: `${id}-dihu-${player.seat}`,
-            text: '报地胡',
-            seat: player.seat,
-            live: true,
-          });
-        }
-      }
+    for (const seat of newDiHuSeats(room, previous)) {
+      displays.push({ id: `${id}-dihu-${seat}`, text: '报地胡', seat, live: true });
     }
   }
   return displays.filter(({ id }) => !pairedScores.has(id));

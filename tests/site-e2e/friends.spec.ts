@@ -1,12 +1,51 @@
 import { test, expect } from '@playwright/test';
 
-test('the guide identifies the current rules and returns to room creation', async ({ page }) => {
+test('the home page opens separate create and join forms', async ({ page }, info) => {
   await page.goto('/');
-  await page.getByRole('button', { name: '玩法指南', exact: true }).click();
-  await expect(page.locator('.guide-panel')).toContainText('南京敞开头 V1.0.11');
-  await expect(page.locator('.guide-panel')).not.toContainText('V1.0.8');
-  await page.getByRole('button', { name: '去创建房间', exact: true }).click();
+  await expect(page.getByRole('button')).toHaveText(['创建房间', '加入房间', '四人练习']);
+  await expect(page.locator('form')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('jinling-home.png') });
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  await expect(page.getByLabel('玩法模式')).toHaveValue('nanjing-open');
   await expect(page.getByLabel('自定义房间号（可选）')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('jinling-create.png') });
+  await page.getByRole('button', { name: '返回首页' }).click();
+  await page.getByRole('button', { name: '加入房间', exact: true }).click();
+  await expect(page.getByLabel('玩法模式')).toHaveCount(0);
+  await expect(page.getByLabel('你的昵称')).toBeVisible();
+  await expect(page.getByLabel('房间号', { exact: true })).toBeEditable();
+  await page.goto('/?room=654321');
+  await expect(page.getByLabel('房间号', { exact: true })).toHaveValue('654321');
+  await page.screenshot({ path: info.outputPath('jinling-join.png') });
+});
+
+test('one browser can start and resume four-player practice', async ({ page }, info) => {
+  await page.goto('/');
+  const practice = page.getByRole('button', { name: '四人练习', exact: true });
+  await expect(practice).toBeEnabled();
+  await practice.click();
+  await expect(page.getByLabel('麻将桌')).toBeVisible();
+  await expect(page.locator('.seat-region')).toHaveCount(4);
+  await expect(page.locator('.jinling-title h2')).toHaveText('四人练习');
+  for (const id of [1, 2, 3])
+    await expect(page.getByText(`人机 ${id}`, { exact: true })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('four-player-practice.png') });
+  const roomURL = page.url();
+
+  const pass = page.locator('.action-bar button[data-kind="pass"]');
+  const tile = page.locator('.hand .tile:not([disabled])').first();
+  await expect(pass.or(tile).first()).toBeVisible({ timeout: 12_000 });
+  if (await pass.isVisible()) await pass.click();
+  else {
+    await tile.click();
+    await page.getByRole('button', { name: '出牌', exact: true }).click();
+  }
+  await page.reload();
+  await expect(page.getByLabel('麻将桌')).toBeVisible();
+  await expect(page).toHaveURL(roomURL);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: '房间选项', exact: true }).click();
+  await expect(page.getByRole('button', { name: '复制邀请链接' })).toHaveCount(0);
 });
 
 test('four friends can join, play, refresh, pause, and reconnect', async ({
@@ -25,19 +64,20 @@ test('four friends can join, play, refresh, pause, and reconnect', async ({
   try {
     const host = pages[0]!;
     await host.goto('/');
+    await host.getByRole('button', { name: '创建房间', exact: true }).click();
     await host.getByLabel('你的昵称').fill('房主');
     const code = String(Date.now()).slice(-12);
     await host.getByLabel('自定义房间号（可选）').fill(code);
     await host.screenshot({ path: testInfo.outputPath('lobby.png'), fullPage: true });
     await host.locator('form').getByRole('button', { name: '创建房间', exact: true }).click();
     await expect(host.getByRole('heading', { name: '等朋友，开好局' })).toBeVisible();
-    await expect(host.getByRole('button', { name: '四人开局' })).toBeDisabled();
     await expect(host.getByRole('status')).toContainText('还需 4 人在线并准备');
+    await host.screenshot({ path: testInfo.outputPath('jinling-waiting.png') });
     const invite = host.url();
     for (let i = 1; i < 4; i++) {
       await pages[i]!.goto(i === 1 ? '/' : invite);
       if (i === 1) {
-        await pages[i]!.getByRole('navigation').getByRole('button', { name: '加入房间' }).click();
+        await pages[i]!.getByRole('button', { name: '加入房间' }).click();
         await pages[i]!.getByLabel('房间号', { exact: true }).fill(code);
       }
       await pages[i]!.getByLabel('你的昵称').fill('朋友' + i);
@@ -47,8 +87,6 @@ test('four friends can join, play, refresh, pause, and reconnect', async ({
     }
     for (const page of pages)
       await page.getByRole('button', { name: '准备好了', exact: true }).click();
-    await expect(host.getByRole('status')).toContainText('四人已准备，可以开局');
-    await host.getByRole('button', { name: '四人开局', exact: true }).click();
     for (const [seat, page] of pages.entries()) {
       await expect(page.getByLabel('麻将桌')).toBeVisible();
       await expect(page.locator('.seat-region--0')).toHaveAttribute('data-seat', String(seat));
