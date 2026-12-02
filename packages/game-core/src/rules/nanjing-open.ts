@@ -170,16 +170,7 @@ export const NANJING_OPEN_DUO_RULE_SET: RuleSet = {
       context.source === 'rob-bu-gang' ? { ...context, source: 'discard' } : context,
     ),
   getThreeMouthForcedHuResolution: (context) => getThreeMouthForcedHuResolution(context, 2),
-  getSpecialDiscardScoreTransfers: (context) =>
-    context.source === 'four-identical-discards' && isValidSpecialDiscardScoringContext(context, 2)
-      ? [
-          {
-            fromPlayerIndex: context.payerPlayerIndex,
-            toPlayerIndex: 1 - context.payerPlayerIndex,
-            amount: 10,
-          },
-        ]
-      : [],
+  getSpecialDiscardScoreTransfers: (context) => getSpecialDiscardScoreTransfers(context, 2),
 };
 
 function getThreeMouthForcedHuResolution(
@@ -396,8 +387,9 @@ function isApplicableThreeMouthDiHu(context: ThreeMouthForcedHuContext): boolean
   );
 }
 
-function getSpecialDiscardScoreTransfers(context: unknown) {
-  if (!isValidSpecialDiscardScoringContext(context)) return [];
+function getSpecialDiscardScoreTransfers(context: unknown, playerCount = 4) {
+  if (!isValidSpecialDiscardScoringContext(context, playerCount)) return [];
+  if (playerCount === 2 && context.source === 'follow-discard') return [];
   if (context.source === 'four-winds-gathered') {
     return otherPlayers(context.receiverPlayerIndex, context.playerCount).map(
       (payerPlayerIndex) => ({

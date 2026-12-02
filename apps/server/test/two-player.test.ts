@@ -1,9 +1,11 @@
 import {
   twoPlayerRoom as room,
   completeTwoPlayerWin as ordinaryWin,
+  prepareTwoPlayerWin,
 } from './two-player-fixture.js';
 import { describe, expect, it } from 'vitest';
 import {
+  apply,
   appendTableEvents,
   confirmNextHand,
   newRoom,
@@ -22,7 +24,7 @@ describe('two-player authoritative rooms and archives', () => {
   it('uses exactly two real members and exposes mode without private opponent data', () => {
     const value = room();
     expect(value.format).toBe(2);
-    expect(value.rules).toBe('V1.0.12');
+    expect(value.rules).toBe('V1.0.13');
     expect(value.members).toHaveLength(2);
     expect(value.match!.currentHand.players).toHaveLength(2);
     for (const session of online) {
@@ -120,12 +122,63 @@ describe('two-player authoritative rooms and archives', () => {
   it('rejects phantom seats and disabled-rule events in a two-player archive', () => {
     for (const fields of [
       { type: 'tile-drawn', hand: 1, seat: 2 },
-      { type: 'special-rule-confirmed', hand: 1, seat: 0, rule: 'four-winds-gathered' },
+      { type: 'special-rule-confirmed', hand: 1, seat: 0, rule: 'follow-discard' },
     ]) {
       const value = room();
       const before = JSON.stringify(value);
       expect(() => appendTableEvents(value, [fields as never])).toThrow();
       expect(JSON.stringify(value)).toBe(before);
+    }
+  });
+
+  it('upgrades an old two-player room and restores a paid four-winds confirmation', () => {
+    const value = room();
+    const seat = prepareTwoPlayerWin(value);
+    const game = value.match!.currentHand;
+    const draws = [
+      'wind-east-3',
+      'tong-9-1',
+      'wind-south-3',
+      'tong-9-2',
+      'wind-west-3',
+      'tong-9-3',
+      'wind-north-3',
+    ];
+    game.wall = [
+      ...draws.map((id) => game.wall.find((tile) => tile.id === id)!),
+      ...game.wall.filter((tile) => !draws.includes(tile.id)),
+    ];
+    value.rules = 'V1.0.12';
+    const previousScores = structuredClone(value.scores);
+    const updated = restoreRoomRules(JSON.parse(JSON.stringify(value)));
+    expect(updated.rules).toBe('V1.0.13');
+    expect(updated.scores).toEqual(previousScores);
+    expect(updated.match!.currentHand).toEqual(game);
+
+    for (const [index, tileId] of draws.slice(0, -1).entries()) {
+      apply(updated, { type: 'DRAW_TILE' });
+      apply(updated, { type: 'DISCARD_TILE', tileId });
+      apply(updated, { type: 'PASS_REACTION', playerIndex: index % 2 === 0 ? 1 - seat : seat });
+      apply(updated, { type: 'RESOLVE_REACTION_WINDOW' });
+    }
+    expect(updated.scores).toEqual(previousScores);
+    apply(updated, { type: 'DRAW_TILE' });
+    apply(updated, { type: 'DISCARD_TILE', tileId: 'wind-north-3' });
+    expect(updated.scores.at(-1)).toMatchObject({
+      reason: 'four-winds-gathered',
+      transfers: [{ from: 1 - seat, to: seat, amount: 10 }],
+    });
+    const restored = restoreRoomRules(JSON.parse(JSON.stringify(updated)));
+    expect(restored.match!.currentHand.handProgressFacts.fourWindsGatheredCount).toBe(1);
+    expect(restored.scores).toEqual(updated.scores);
+    for (const session of online) {
+      expect(view(restored, session, online, secret).tableEvents).toContainEqual(
+        expect.objectContaining({
+          type: 'special-rule-confirmed',
+          rule: 'four-winds-gathered',
+          seat,
+        }),
+      );
     }
   });
 

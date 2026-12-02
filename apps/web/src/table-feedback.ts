@@ -23,6 +23,25 @@ export type TableSound =
   | 'special'
   | 'draw'
   | 'match-end';
+export type SoundMode = 'xiaoxiao' | 'xuejie' | 'mute';
+
+const xuejieClips = new Set<TableSound>([
+  'flower',
+  'peng',
+  'gang',
+  'hu',
+  'self-draw',
+  'flower-kong',
+  'declare-di-hu',
+  'rob-bu-gang',
+  'hua-kai',
+  'gang-kai',
+  'four-winds-gathered',
+  'two-mouths',
+  'three-mouths',
+  'package',
+]);
+
 export interface TableFeedback {
   id: number;
   hand: number;
@@ -157,28 +176,33 @@ function flowerVoiceEvents(events: readonly TableEvent[]): Set<number> {
   return spoken;
 }
 
-export function readSoundMuted(): boolean {
+export function readSoundMode(): SoundMode {
   try {
-    return localStorage.getItem('mj_sound_muted') !== '0';
+    const mode = localStorage.getItem('mj_sound_mode');
+    if (mode === 'xiaoxiao' || mode === 'xuejie' || mode === 'mute') return mode;
+    return localStorage.getItem('mj_sound_muted') === '1' ? 'mute' : 'xiaoxiao';
   } catch {
-    return true;
+    return 'xiaoxiao';
   }
 }
 
-export function saveSoundMuted(muted: boolean) {
+export function saveSoundMode(mode: SoundMode) {
   try {
-    localStorage.setItem('mj_sound_muted', muted ? '1' : '0');
+    localStorage.setItem('mj_sound_mode', mode);
   } catch {
     // Storage may be unavailable; the in-memory preference still takes effect.
   }
 }
 
 export function createTableAudio(
-  initiallyMuted: boolean,
-  makeAudio = (sound: TableSound) => new Audio(`/sounds/${sound}.wav`),
+  initialMode: SoundMode,
+  makeAudio = (sound: TableSound, voice: Exclude<SoundMode, 'mute'>) =>
+    new Audio(
+      `/sounds/${voice === 'xuejie' && xuejieClips.has(sound) ? 'xuejie/' : ''}${sound}.wav`,
+    ),
   isVisible = () => document.visibilityState === 'visible',
 ) {
-  let muted = initiallyMuted;
+  let mode = initialMode;
   let activated = false;
   let queue: TableSound[] = [];
   let active: HTMLAudioElement | null = null;
@@ -200,10 +224,10 @@ export function createTableAudio(
   }
   function next() {
     if (active || !queue.length) return;
-    if (muted || !activated || !isVisible()) return clear();
+    if (mode === 'mute' || !activated || !isVisible()) return clear();
     const sound = queue.shift()!;
     try {
-      const audio = makeAudio(sound);
+      const audio = makeAudio(sound, mode);
       active = audio;
       const finish = () => {
         if (active !== audio) return;
@@ -232,12 +256,13 @@ export function createTableAudio(
     activate() {
       activated = true;
     },
-    setMuted(value: boolean) {
-      muted = value;
-      if (muted) clear();
+    setMode(value: SoundMode) {
+      if (mode === value) return;
+      mode = value;
+      clear();
     },
     enqueue(events: TableEvent[], room?: RoomView, previous: RoomView | null = null) {
-      if (muted || !activated || !isVisible()) return;
+      if (mode === 'mute' || !activated || !isVisible()) return;
       if (room) {
         queue.push(...newDiHuSeats(room, previous).map(() => 'declare-di-hu' as const));
       }

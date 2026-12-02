@@ -1,6 +1,9 @@
 import { createHmac, randomBytes, randomInt } from 'node:crypto';
 import {
   applyAction,
+  decideDiscardTurn,
+  practiceStrategy,
+  decideBot,
   createGame,
   createMatch,
   completeCurrentHand,
@@ -21,7 +24,6 @@ import type {
   GameAction,
   GameState,
   MatchState,
-  OrdinaryHandTile,
   Tile,
   OrdinaryTileFace,
   RuleSetId,
@@ -50,7 +52,7 @@ export interface SavedRoom {
   ruleSetId?: RuleSetId;
   practice?: true;
   practiceTurnAt?: number;
-  rules: 'V1.0.8' | 'V1.0.9' | 'V1.0.10' | 'V1.0.11' | 'V1.0.12';
+  rules: 'V1.0.8' | 'V1.0.9' | 'V1.0.10' | 'V1.0.11' | 'V1.0.12' | 'V1.0.13';
   id: string;
   host: number;
   members: (Member | null)[];
@@ -74,7 +76,7 @@ export const newRoom = (
 ): SavedRoom => ({
   format: 2,
   ruleSetId,
-  rules: ruleSetId === 'nanjing-open-duo' ? 'V1.0.12' : 'V1.0.11',
+  rules: ruleSetId === 'nanjing-open-duo' ? 'V1.0.13' : 'V1.0.11',
   id: randomBytes(9).toString('base64url'),
   host: 0,
   members: [
@@ -143,7 +145,7 @@ function validateRoomMode(room: SavedRoom, id: RuleSetId): void {
     (room.format !== 1 && room.format !== 2) ||
     (room.format === 1 && id !== 'nanjing-open') ||
     (id === 'nanjing-open-duo'
-      ? room.rules !== 'V1.0.12'
+      ? room.rules !== 'V1.0.12' && room.rules !== 'V1.0.13'
       : !['V1.0.8', 'V1.0.9', 'V1.0.10', 'V1.0.11'].includes(room.rules)) ||
     !Array.isArray(room.members) ||
     room.members.length !== count ||
@@ -209,7 +211,6 @@ function validateRoomMode(room: SavedRoom, id: RuleSetId): void {
         hand.threeMouthState.length !== count ||
         !hand.handProgressFacts ||
         hand.handProgressFacts.followDiscardPenaltyCount !== 0 ||
-        hand.handProgressFacts.fourWindsGatheredCount !== 0 ||
         !Array.isArray(hand.pendingScoringEvents) ||
         hand.players.some(
           (player, index) =>
@@ -302,7 +303,9 @@ function validateRoomMode(room: SavedRoom, id: RuleSetId): void {
                 amount: transfer?.amount,
               })),
             ) ||
-            (event.type === 'special-discard' && event.source !== 'four-identical-discards') ||
+            (event.type === 'special-discard' &&
+              event.source !== 'four-identical-discards' &&
+              event.source !== 'four-winds-gathered') ||
             (event.type === 'package-resolved' && !isValidHandResult(event.result, count)),
         )
       )
@@ -324,7 +327,7 @@ function validateEventMode(event: TableEvent, playerCount: number): void {
     ) ||
     (playerCount === 2 &&
       event.type === 'special-rule-confirmed' &&
-      (event.rule === 'four-winds-gathered' || event.rule === 'follow-discard'))
+      event.rule === 'follow-discard')
   )
     throw new RoomModeArchiveError();
 }
@@ -634,6 +637,7 @@ export function restoreRoomRules<T extends SavedRoom>(room: T): T {
   restoreTableEvents(room as unknown as Record<string, unknown>, getRuleSet(ruleSetId).playerCount);
   room.ruleSetId = ruleSetId;
   if (room.rules === 'V1.0.9' || room.rules === 'V1.0.10') room.rules = 'V1.0.11';
+  if (room.rules === 'V1.0.12') room.rules = 'V1.0.13';
   if (room.rules === 'V1.0.8' && room.match) {
     room.match = {
       ...room.match,
@@ -982,7 +986,7 @@ export function startWhenReady(room: SavedRoom, online: ReadonlySet<string>): bo
 
 export function start(room: SavedRoom): void {
   const ruleSetId = roomRuleSet(room);
-  room.rules = ruleSetId === 'nanjing-open-duo' ? 'V1.0.12' : 'V1.0.11';
+  room.rules = ruleSetId === 'nanjing-open-duo' ? 'V1.0.13' : 'V1.0.11';
   room.match = createMatch({
     ruleSetId,
     dealerIndex: randomInt(getRuleSet(ruleSetId).playerCount),
@@ -1100,41 +1104,6 @@ export function apply(room: SavedRoom, action: GameAction): void {
   settle(room);
 }
 
-function practiceDiscard(hand: readonly OrdinaryHandTile[]): OrdinaryHandTile {
-  const key = (tile: OrdinaryHandTile) =>
-    tile.category === 'wind' ? `wind-${tile.wind}` : `${tile.suit}-${tile.rank}`;
-  const counts = new Map<string, number>();
-  for (const tile of hand) counts.set(key(tile), (counts.get(key(tile)) ?? 0) + 1);
-  const score = (tile: OrdinaryHandTile) => {
-    const copies = counts.get(key(tile))!;
-    const matching = copies === 2 ? 5 : copies === 3 ? 10 : copies === 4 ? 2 : 0;
-    if (tile.category === 'wind') return matching;
-    const has = (offset: number) => counts.has(`${tile.suit}-${tile.rank + offset}`);
-    const left = has(-1),
-      right = has(1),
-      farLeft = has(-2),
-      farRight = has(2);
-    const sequence = (left && farLeft) || (left && right) || (right && farRight);
-    return (
-      matching +
-      (sequence ? 4 : 0) +
-      2 * (Number(left) + Number(right)) +
-      Number(farLeft) +
-      Number(farRight)
-    );
-  };
-  let discard = hand[0]!;
-  let lowestScore = score(discard);
-  for (const tile of hand.slice(1)) {
-    const tileScore = score(tile);
-    if (tileScore < lowestScore) {
-      discard = tile;
-      lowestScore = tileScore;
-    }
-  }
-  return discard;
-}
-
 export function tickPractice(room: SavedRoom, online: Set<string>, now: number): boolean {
   const game = room.match?.currentHand;
   if (
@@ -1198,10 +1167,13 @@ export function advance(room: SavedRoom, now = Date.now()): void {
       }
       for (const available of window.availableReactions) {
         if (isPracticeBot(room, available.playerIndex)) {
-          const types = available.responseTypes;
-          const priority = ['hu', 'ming-gang', 'peng'] as const;
-          room.reactions[String(available.playerIndex)] =
-            priority.find((type) => types.includes(type)) ?? 'pass';
+          const { action } = decideBot(practiceStrategy, {
+            type: 'reaction',
+            playerIndex: available.playerIndex,
+            responses: available.responseTypes,
+          });
+          if (action.type === 'SUBMIT_REACTION')
+            room.reactions[String(available.playerIndex)] = action.responseType;
         } else if (available.responseTypes.every((type) => type === 'pass'))
           room.reactions[String(available.playerIndex)] = 'pass';
       }
@@ -1220,7 +1192,7 @@ export function advance(room: SavedRoom, now = Date.now()): void {
     if (room.practice && game.turnStage === 'waiting-for-di-hu-decision') {
       const playerIndex = game.pendingAction.playerIndex;
       if (playerIndex !== null && isPracticeBot(room, playerIndex)) {
-        apply(room, { type: 'SUBMIT_DI_HU_DECISION', playerIndex, decision: 'pass' });
+        apply(room, decideBot(practiceStrategy, { type: 'di-hu', playerIndex }).action);
         room.epoch++;
         continue;
       }
@@ -1229,13 +1201,7 @@ export function advance(room: SavedRoom, now = Date.now()): void {
       room.practiceTurnAt ??= now + 900;
       if (now < room.practiceTurnAt) return;
       delete room.practiceTurnAt;
-      const playerIndex = game.currentPlayerIndex;
-      if (getAvailableSelfDrawHu(game, playerIndex)) {
-        apply(room, { type: 'DECLARE_SELF_DRAW_HU', playerIndex });
-      } else {
-        const hand = game.players[playerIndex]!.hand;
-        apply(room, { type: 'DISCARD_TILE', tileId: practiceDiscard(hand).id });
-      }
+      apply(room, decideDiscardTurn(game).action);
       room.epoch++;
       continue;
     }

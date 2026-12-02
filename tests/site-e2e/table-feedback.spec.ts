@@ -19,13 +19,12 @@ declare global {
   }
 }
 
-async function mount(page: Page, source = buGangRoom(), savedSound = false) {
+async function mount(page: Page, source = buGangRoom()) {
   const room = { ...source, cloudFormat: 1 as const, secret: 'feedback-fixture', clockAt: null };
   const online = new Set(['p0', 'p1', 'p2', 'p3']);
   const control = { network: true, snapshot: null as RoomView | null, reject: false };
   const commands: RoomEvent[] = [];
-  await page.addInitScript((enabled) => {
-    if (enabled) localStorage.setItem('mj_sound_muted', '0');
+  await page.addInitScript(() => {
     window.feedbackTest = { played: [], targets: [], reject: false, hold: false, hidden: false };
     Object.defineProperty(document, 'visibilityState', {
       get: () => (window.feedbackTest.hidden ? 'hidden' : 'visible'),
@@ -56,7 +55,7 @@ async function mount(page: Page, source = buGangRoom(), savedSound = false) {
         attributeFilter: ['data-feedback-id'],
       });
     });
-  }, savedSound);
+  });
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/session') return route.fulfill({ json: { roomId: room.id } });
@@ -105,47 +104,78 @@ const peng = {
 const played = (page: Page) => page.evaluate(() => window.feedbackTest.played);
 const targets = (page: Page) => page.evaluate(() => window.feedbackTest.targets);
 
-test('local toggle drops pending and muted events, persists and never autoplays on refresh', async ({
+const soundSettings = (page: Page) => page.getByRole('button', { name: '音效设置' });
+const soundOption = (page: Page, name: '晓晓' | '学姐' | '静音') =>
+  page.getByRole('button', { name, exact: true });
+async function selectSound(page: Page, name: '晓晓' | '学姐' | '静音') {
+  await soundSettings(page).click();
+  await soundOption(page, name).click();
+}
+
+test('chooses and persists both voices and mute without replaying queued or historical events', async ({
   page,
 }) => {
   const { room, publish } = await mount(page);
-  const toggle = page.getByRole('button', { name: '音效：已静音' });
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await soundSettings(page).click();
+  await expect(soundOption(page, '晓晓')).toHaveAttribute('aria-pressed', 'true');
+  await soundOption(page, '静音').click();
+  await expect(soundSettings(page)).toBeFocused();
   publish([peng]);
   await expect(page.locator('.meld-zone[data-feedback-id]')).toHaveCount(1);
   expect(await played(page)).toEqual([]);
-  await toggle.click();
+
+  await selectSound(page, '晓晓');
   await page.evaluate(() => {
     window.feedbackTest.hold = true;
   });
   publish([peng, { ...peng, type: 'bu-gang' }]);
   await expect.poll(() => played(page)).toEqual(['/sounds/peng.wav']);
-  await page.getByRole('button', { name: '音效：已开启' }).click();
-  publish([{ type: 'mouth-locked', hand: 1, seat: 1, fromSeat: 0, mouths: 2 }]);
-  await expect.poll(async () => page.locator('.table-history').textContent()).toContain('两嘴');
-  await page.getByRole('button', { name: '音效：已静音' }).click();
-  await page.waitForTimeout(1300);
-  expect(await played(page)).toEqual(['/sounds/peng.wav']);
+  await selectSound(page, '学姐');
+  await page.evaluate(() => {
+    window.feedbackTest.hold = false;
+  });
+  publish([
+    peng,
+    { type: 'special-rule-confirmed', hand: 1, rule: 'three-pure', seat: 1 },
+    { type: 'tile-discarded', hand: 1, seat: 0, tile: peng.tile },
+  ]);
+  await expect
+    .poll(() => played(page))
+    .toEqual([
+      '/sounds/peng.wav',
+      '/sounds/xuejie/peng.wav',
+      '/sounds/three-pure.wav',
+      '/sounds/discard.wav',
+    ]);
+
   await page.reload();
-  await expect(page.getByRole('button', { name: '音效：已开启' })).toBeVisible();
+  await expect(soundSettings(page)).toHaveAttribute('aria-expanded', 'false');
   expect(await played(page)).toEqual([]);
   expect(await targets(page)).toEqual([]);
   publish([peng]);
   await expect.poll(() => targets(page)).toContain(String(room.tableEvents.at(-1)!.id));
-  expect(await played(page)).toEqual([]); // Enabled preference still requires this page's interaction.
-  await page.locator('.table-history > summary').click();
+  expect(await played(page)).toEqual([]);
+  await soundSettings(page).click();
+  await expect(soundOption(page, '学姐')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(soundSettings(page)).toBeFocused();
+  await expect(soundOption(page, '学姐')).toHaveCount(0);
+  await soundSettings(page).click();
+  await page.locator('.table-room').click();
+  await expect(soundOption(page, '学姐')).toHaveCount(0);
   publish([peng]);
-  await expect.poll(() => played(page)).toEqual(['/sounds/peng.wav']);
-  await page.getByRole('button', { name: '音效：已开启' }).click();
+  await expect.poll(() => played(page)).toEqual(['/sounds/xuejie/peng.wav']);
+  await selectSound(page, '静音');
   await page.reload();
-  await expect(page.getByRole('button', { name: '音效：已静音' })).toBeVisible();
+  await soundSettings(page).click();
+  await expect(soundOption(page, '静音')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('ordered audio and visual IDs survive duplicate/stale views and history remains passive', async ({
   page,
 }) => {
   const { room, publish, control } = await mount(page);
-  await page.getByRole('button', { name: '音效：已静音' }).click();
+  await selectSound(page, '晓晓');
   const old = view(room, 'p0', new Set(['p0', 'p1', 'p2', 'p3']), room.secret);
   publish([
     peng,
@@ -189,7 +219,7 @@ test('rejected audio never blocks notifications, visual feedback, history or lat
   const { room, publish } = await mount(page);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.getByRole('button', { name: '音效：已静音' }).click();
+  await selectSound(page, '晓晓');
   await page.evaluate(() => {
     window.feedbackTest.reject = true;
   });
@@ -214,7 +244,7 @@ test('both reconnect paths baseline offline events and preserve subsequent live 
   page,
 }) => {
   const { room, publish, control } = await mount(page);
-  await page.getByRole('button', { name: '音效：已静音' }).click();
+  await selectSound(page, '晓晓');
   publish([peng]);
   await expect.poll(() => played(page)).toHaveLength(1);
   for (const offlineChanges of [false, true]) {
@@ -238,7 +268,7 @@ test('a real discard is emphasized without blocking reactions; unconfirmed and r
   page,
 }) => {
   const { room, control } = await mount(page);
-  await page.getByRole('button', { name: '音效：已静音' }).click();
+  await selectSound(page, '晓晓');
   control.reject = true;
   await page.getByRole('button', { name: '补杠 7万', exact: true }).click();
   await expect(page.locator('.notice')).toContainText('操作已失效');
@@ -278,7 +308,7 @@ test.describe('touch landscape broadcasts', () => {
   }, info) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const { room, publish } = await mount(page, specialRuleRoom('four-winds-gathered'));
-    await page.getByRole('button', { name: '音效：已静音' }).click();
+    await selectSound(page, '晓晓');
     const flower = (label: string) =>
       ({
         type: 'flower-replaced',
@@ -304,9 +334,15 @@ test.describe('touch landscape broadcasts', () => {
     const expectedSounds = ['/sounds/deal.wav', '/sounds/discard.wav', '/sounds/flower.wav'];
     await expect(flowerSeat).toHaveCount(0);
     expect(await played(page)).toEqual(expectedSounds);
-    await page.getByRole('button', { name: '音效：已开启' }).click();
+    await selectSound(page, '静音');
     await page.setViewportSize({ width: 640, height: 320 });
     await expect(page.locator('.app-viewport--touch.app-viewport--landscape')).toHaveCount(1);
+    await soundSettings(page).tap();
+    await expect(page.getByRole('group', { name: '音效选项' })).toBeInViewport({ ratio: 1 });
+    await expect(soundOption(page, '静音')).toHaveAttribute('aria-pressed', 'true');
+    await page.screenshot({ path: info.outputPath('sound-settings-landscape.png') });
+    await page.locator('.table-room').tap();
+    await expect(soundOption(page, '静音')).toHaveCount(0);
     apply(room, { type: 'DISCARD_TILE', tileId: 'wind-north-1' });
     advance(room);
     room.revision++;
@@ -337,7 +373,7 @@ test('background clears pending sounds and consumes missed events without catch-
   page,
 }) => {
   const { publish } = await mount(page);
-  await page.getByRole('button', { name: '音效：已静音' }).click();
+  await selectSound(page, '晓晓');
   await page.evaluate(() => {
     window.feedbackTest.hold = true;
   });
@@ -387,7 +423,7 @@ test('reduced motion removes transitions and canceled effects cannot block the n
   page,
 }) => {
   const { room, publish, commands } = await mount(page);
-  await page.getByRole('button', { name: '音效：已静音' }).click();
+  await selectSound(page, '晓晓');
   // Lengthen only the test transition so cancellation is exercised, not an empty animation list.
   const transitionStyle = await page.addStyleTag({
     content: '.feedback-target { transition-duration: 10s; }',
@@ -436,7 +472,7 @@ test('reduced motion removes transitions and canceled effects cannot block the n
 
 test('live multi-winner hu shows each winner and keeps the settlement silent', async ({ page }) => {
   const { room } = await mount(page);
-  await page.getByRole('button', { name: '音效：已静音' }).click();
+  await selectSound(page, '晓晓');
   const result = settlementRoom('discard');
   room.match = result.match;
   room.scores = result.scores;
@@ -505,9 +541,9 @@ test('long names, multi-winner result and expanded history keep the sound toggle
   await expect(page.locator('.result-winner')).toHaveCount(3);
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 768 });
-    const toggle = page.getByRole('button', { name: /音效：/ });
+    const toggle = soundSettings(page);
     await expect(toggle).toBeVisible();
-    await toggle.click();
+    await selectSound(page, '晓晓');
     await page.locator('.table-history > summary').click();
     await page.locator('.hand-score-details > summary').click();
     publish([{ type: 'mouth-locked', hand: 1, seat: 1, fromSeat: 0, mouths: 3 }]);

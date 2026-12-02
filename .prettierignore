@@ -1,6 +1,7 @@
 ﻿node_modules
 dist
 coverage
+data/ai-benchmark
 .vite
 package-lock.json
 

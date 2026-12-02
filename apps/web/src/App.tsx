@@ -19,17 +19,17 @@ import type { TableNotice } from './table-notifications';
 import { TableHistory } from './TableHistory';
 import { updateTableHistory } from './table-history';
 import type { TableHistoryState } from './table-history';
-import { SoundToggle } from './SoundToggle';
+import { SoundSettings } from './SoundSettings';
 import { TableBroadcastDelta, TableBroadcastText } from './TableBroadcast';
 import { collectTableBroadcasts, useTableBroadcasts } from './table-broadcasts';
 import {
   collectTableFeedback,
   createTableAudio,
-  readSoundMuted,
-  saveSoundMuted,
+  readSoundMode,
+  saveSoundMode,
   visualForEvent,
 } from './table-feedback';
-import type { TableFeedback } from './table-feedback';
+import type { SoundMode, TableFeedback } from './table-feedback';
 
 const seats = ['东', '南', '西', '北'];
 const labels: Record<string, string> = {
@@ -102,9 +102,9 @@ export function App() {
   const [retry, setRetry] = useState<{ event: RoomEvent; cmd: RoomCommand } | null>(null);
   const notificationCursor = useRef(createNotificationCursor());
   const feedbackCursor = useRef(createNotificationCursor());
-  const [soundMuted, setSoundMuted] = useState(readSoundMuted);
+  const [soundMode, setSoundMode] = useState(readSoundMode);
   const audio = useRef<ReturnType<typeof createTableAudio> | null>(null);
-  if (!audio.current) audio.current = createTableAudio(soundMuted);
+  if (!audio.current) audio.current = createTableAudio(soundMode);
   const [feedbackQueue, setFeedbackQueue] = useState<TableFeedback[]>([]);
   const [revealedSeats, setRevealedSeats] = useState<number[] | null>(null);
   useEffect(() => {
@@ -114,12 +114,11 @@ export function App() {
   }, [revealedSeats]);
   const feedback = feedbackQueue[0];
   const { active: broadcasts, setQueue: setBroadcastQueue } = useTableBroadcasts();
-  function toggleSound() {
-    const next = !soundMuted;
+  function changeSound(next: SoundMode) {
     audio.current?.activate();
-    audio.current?.setMuted(next);
-    setSoundMuted(next);
-    saveSoundMuted(next);
+    audio.current?.setMode(next);
+    setSoundMode(next);
+    saveSoundMode(next);
   }
   useEffect(() => {
     if (!feedback || (revealedSeats && feedback.kind === 'result')) return;
@@ -402,7 +401,7 @@ export function App() {
         </span>
       </header>
       {(room?.status === 'waiting' || away) && (
-        <SoundToggle muted={soundMuted} onToggle={toggleSound} />
+        <SoundSettings mode={soundMode} onChange={changeSound} />
       )}
       {message && (
         <div className="notice" role="status">
@@ -643,7 +642,7 @@ export function App() {
               )}
               {finished && !revealedSeats ? (
                 <section className="final-panel">
-                  <SoundToggle muted={soundMuted} onToggle={toggleSound} />
+                  <SoundSettings mode={soundMode} onChange={changeSound} />
                   <TableNotification notice={notificationsBlocked ? undefined : notification} />
                   <TableHistory key={room.id} history={tableHistory} />
                   <h2>
@@ -710,8 +709,8 @@ export function App() {
               ) : (
                 <MahjongTable
                   revealedSeats={revealedSeats}
-                  soundMuted={soundMuted}
-                  onToggleSound={toggleSound}
+                  soundMode={soundMode}
+                  onSoundModeChange={changeSound}
                   feedback={notificationsBlocked ? undefined : feedback}
                   broadcasts={broadcasts}
                   history={tableHistory}

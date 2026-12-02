@@ -716,11 +716,13 @@ test('touch selection and open panels survive rotation; pending and lost acknowl
   await expect(page.locator('.hand .selected')).toHaveCount(1);
   await page.locator('.table-history > summary').click();
   await page.setViewportSize({ width: 844, height: 390 });
-  await page.getByText('牌桌工具', { exact: true }).click();
-  await page.getByRole('button', { name: '牌面说明', exact: true }).click();
+  const rules = page.getByRole('button', { name: '规则说明', exact: true });
+  await rules.click();
   await page.setViewportSize({ width: 740, height: 360 });
-  await expect(page.getByRole('dialog', { name: '牌面说明' })).toBeVisible();
-  await page.getByRole('button', { name: '关闭牌面说明' }).click();
+  await expect(page.getByRole('dialog', { name: '规则说明' })).toBeVisible();
+  await expect(page.locator('.hand .selected')).toHaveCount(1);
+  await page.getByRole('button', { name: '关闭规则说明' }).click();
+  await expect(rules).toBeFocused();
   await tile.evaluate((node) => node.parentElement!.scrollBy({ left: 80 }));
   expect(commands).toEqual([]);
   let release!: () => void;
@@ -788,6 +790,74 @@ test('low-height settlement keeps details, confirmation and clock through rotati
   }
 });
 
+for (const duo of [false, true]) {
+  const mode = duo ? 'duo' : 'four';
+  test(`scoring rules and standalone fullscreen are reachable on desktop and mobile for ${mode}`, async ({
+    page,
+    browser,
+  }, info) => {
+    const desktop = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+    try {
+      await page.setViewportSize({ width: 640, height: 320 });
+      for (const [surface, device] of [
+        [await desktop.newPage(), 'desktop'],
+        [page, 'phone'],
+      ] as const) {
+        const { commands } = await mount(surface, duo ? twoPlayerRoom() : anGangRoom());
+        const toolbar = surface.locator('.table-toolbar');
+        const rules = toolbar.getByRole('button', { name: '规则说明', exact: true });
+        const fullscreen = toolbar.getByRole('button', { name: '全屏', exact: true });
+        await expect(toolbar.locator(':scope > button')).toHaveText([
+          '房间选项',
+          '规则说明',
+          '全屏',
+        ]);
+        await expect(fullscreen).toBeInViewport({ ratio: 0.99 });
+        await expect(rules).toBeInViewport({ ratio: 0.99 });
+        if (device === 'desktop') {
+          await rules.focus();
+          await rules.press('Enter');
+        } else {
+          await rules.tap();
+        }
+        const dialog = surface.getByRole('dialog', { name: '规则说明', exact: true });
+        const close = dialog.getByRole('button', { name: '关闭规则说明', exact: true });
+        await expect(close).toBeFocused();
+        await expect(close).toBeInViewport({ ratio: 0.99 });
+        expect((await close.boundingBox())!.height).toBeGreaterThanOrEqual(35);
+        if (duo) {
+          await expect(dialog.getByRole('heading', { name: '双人和四人怎么计分' })).toBeVisible();
+          const compare = dialog.getByRole('table');
+          await expect(compare.getByRole('row', { name: /^四风归齐/ })).toContainText(
+            '对手付 10 分',
+          );
+          await expect(compare.getByRole('row', { name: /^自摸/ })).toContainText('加 2 软花');
+          await expect(compare.getByRole('row', { name: /^跟打一圈/ })).toContainText('停用');
+        } else {
+          await expect(dialog.getByRole('heading', { name: '四人敞开头计分' })).toBeVisible();
+          await expect(dialog).toContainText('其余三家各付一份');
+          await expect(dialog).toContainText('补杠者向每位胡家付三份');
+        }
+        await surface.screenshot({ path: info.outputPath(`rules-${mode}-${device}.png`) });
+        const catalog = dialog.getByText('牌面速查', { exact: true });
+        await catalog.click();
+        await expect(dialog.getByText(/中、发、白均作花牌/)).toBeVisible();
+        if (device === 'phone') {
+          await dialog.evaluate((node) => (node.scrollTop = node.scrollHeight));
+          await expect(dialog.getByText(/中、发、白均作花牌/)).toBeInViewport();
+          await expect(close).toBeInViewport({ ratio: 0.99 });
+        }
+        await catalog.press('Escape');
+        await expect(dialog).toHaveCount(0);
+        await expect(rules).toBeFocused();
+        expect(commands).toEqual([]);
+      }
+    } finally {
+      await desktop.close();
+    }
+  });
+}
+
 test('fullscreen rejection, small viewports and finished rooms remain usable', async ({
   page,
 }, info) => {
@@ -796,7 +866,6 @@ test('fullscreen rejection, small viewports and finished rooms remain usable', a
     Element.prototype.requestFullscreen = () => Promise.reject(new Error('not allowed'));
   });
   const { room } = await mount(page, anGangRoom());
-  await page.getByText('牌桌工具', { exact: true }).click();
   await page.getByRole('button', { name: '全屏', exact: true }).click();
   await expect(page.locator('.fullscreen-error')).toContainText('手动横置');
   await expect(page.locator('.fullscreen-error')).not.toContainText('F11');
@@ -904,7 +973,6 @@ test('native fullscreen owns its safe area and exiting preserves the selected ti
     (node as HTMLElement).style.setProperty('--safe-top', '8px');
     (node as HTMLElement).style.setProperty('--safe-bottom', '8px');
   });
-  await page.getByText('牌桌工具', { exact: true }).tap();
   await page.getByRole('button', { name: '全屏', exact: true }).tap();
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
   await expect(page.locator('html')).toHaveAttribute('data-orientation-request', 'landscape');
@@ -933,7 +1001,6 @@ test('native fullscreen owns its safe area and exiting preserves the selected ti
   expect(await page.evaluate(() => document.fullscreenElement?.matches('.app-viewport'))).toBe(
     true,
   );
-  await page.getByText('牌桌工具', { exact: true }).tap();
   await page.getByRole('button', { name: '退出全屏', exact: true }).tap();
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
   expect(commands).toEqual([]);

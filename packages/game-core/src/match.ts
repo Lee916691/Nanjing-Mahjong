@@ -287,7 +287,7 @@ export function settlePendingScoringEvents(match: MatchState): MatchState {
         throw settlementError(`event ${eventIndex} createdDuring is invalid`);
       }
     } else if (candidate.type === 'special-discard') {
-      if (playerCount === 2 && candidate.source !== 'four-identical-discards')
+      if (playerCount === 2 && candidate.source === 'follow-discard')
         throw settlementError('Disabled two-player discard rule');
       if (!isValidPendingSpecialDiscardScoringEvent(candidate, players.length)) {
         throw settlementError(`event ${eventIndex} special discard metadata is invalid`);
@@ -587,11 +587,7 @@ function hasFinalTurnContinuation(result: HandResult, facts: HandProgressFacts):
 
 function isValidHandProgressFacts(value: unknown, playerCount = 4): value is HandProgressFacts {
   if (!isRecord(value)) return false;
-  if (
-    playerCount === 2 &&
-    (value.followDiscardPenaltyCount !== 0 || value.fourWindsGatheredCount !== 0)
-  )
-    return false;
+  if (playerCount === 2 && value.followDiscardPenaltyCount !== 0) return false;
   return [
     value.successfulAnGangCount,
     value.successfulMingOrBuGangCount,

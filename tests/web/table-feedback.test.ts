@@ -5,8 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import {
   collectTableFeedback,
   createTableAudio,
-  readSoundMuted,
-  saveSoundMuted,
+  readSoundMode,
+  saveSoundMode,
   soundForEvent,
   visualForEvent,
 } from '../../apps/web/src/table-feedback';
@@ -15,7 +15,7 @@ import {
   createNotificationCursor,
 } from '../../apps/web/src/table-notifications';
 import { updateTableHistory } from '../../apps/web/src/table-history';
-import { SoundToggle } from '../../apps/web/src/SoundToggle';
+import { SoundSettings } from '../../apps/web/src/SoundSettings';
 import { TableNotification } from '../../apps/web/src/TableNotification';
 import { activeTableBroadcasts, collectTableBroadcasts } from '../../apps/web/src/table-broadcasts';
 import { view } from '../../apps/server/src/table';
@@ -240,12 +240,12 @@ describe('confirmed event sound and visual mapping', () => {
   });
 });
 
-function audioFixture(muted = false) {
+function audioFixture() {
   const media: HTMLAudioElement[] = [];
   const played: string[] = [];
   let visible = true;
   const audio = createTableAudio(
-    muted,
+    'xiaoxiao',
     (sound) => {
       played.push(sound);
       const element = {
@@ -357,10 +357,10 @@ describe('native audio queue failure and mute isolation', () => {
     audio.activate();
     audio.enqueue([peng, { ...base, type: 'draw', summary: '流局' }]);
     expect(played).toEqual(['peng']);
-    audio.setMuted(true);
+    audio.setMode('mute');
     expect(media[0]!.pause).toHaveBeenCalled();
     audio.enqueue([peng]);
-    audio.setMuted(false);
+    audio.setMode('xiaoxiao');
     expect(played).toEqual(['peng']);
     audio.enqueue([
       { ...base, type: 'hu', winnerSeats: [1], fromSeat: 0, summary: '点炮胡' },
@@ -387,7 +387,7 @@ describe('native audio queue failure and mute isolation', () => {
       media[0]!.play = vi.fn().mockRejectedValue(new Error('NotAllowedError'));
       audio.clear();
       const factory = vi.fn().mockReturnValueOnce(media[0]).mockReturnValue(media[0]);
-      const rejected = createTableAudio(false, factory, () => true);
+      const rejected = createTableAudio('xiaoxiao', factory, () => true);
       rejected.activate();
       rejected.enqueue([peng, peng]);
       await Promise.resolve();
@@ -405,7 +405,7 @@ describe('native audio queue failure and mute isolation', () => {
             throw new Error('unsupported');
           })
           .mockReturnValue(media[0]);
-        const unsupported = createTableAudio(false, factory, () => true);
+        const unsupported = createTableAudio('xiaoxiao', factory, () => true);
         unsupported.activate();
         expect(() => unsupported.enqueue([peng, peng])).not.toThrow();
         expect(factory).toHaveBeenCalledTimes(2);
@@ -425,11 +425,11 @@ describe('native audio queue failure and mute isolation', () => {
     };
     const second = { play: vi.fn().mockResolvedValue(undefined), pause: vi.fn() };
     const factory = vi.fn().mockReturnValueOnce(first).mockReturnValue(second);
-    const audio = createTableAudio(false, factory, () => true);
+    const audio = createTableAudio('xiaoxiao', factory, () => true);
     audio.activate();
     audio.enqueue([peng]);
-    audio.setMuted(true);
-    audio.setMuted(false);
+    audio.setMode('mute');
+    audio.setMode('xiaoxiao');
     audio.enqueue([peng]);
     reject(new Error('late rejection'));
     await Promise.resolve();
@@ -438,19 +438,27 @@ describe('native audio queue failure and mute isolation', () => {
   });
 });
 
-describe('local-only sound preference and accessible toggle', () => {
-  it('defaults to muted, round trips both choices and safely handles unavailable storage', () => {
+describe('local-only sound preference and accessible settings', () => {
+  it('defaults to Xiaoxiao, preserves saved mute and round trips all three choices', () => {
     const values = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => values.get(key) ?? null,
       setItem: (key: string, value: string) => values.set(key, value),
     });
-    expect(readSoundMuted()).toBe(true);
-    saveSoundMuted(false);
-    expect(readSoundMuted()).toBe(false);
-    saveSoundMuted(true);
-    expect(readSoundMuted()).toBe(true);
-    expect([...values.keys()]).toEqual(['mj_sound_muted']);
+    expect(readSoundMode()).toBe('xiaoxiao');
+    values.set('mj_sound_muted', '1');
+    expect(readSoundMode()).toBe('mute');
+    for (const mode of ['xiaoxiao', 'xuejie', 'mute'] as const) {
+      saveSoundMode(mode);
+      expect(readSoundMode()).toBe(mode);
+      expect(values.get('mj_sound_mode')).toBe(mode);
+    }
+    values.set('mj_sound_mode', 'invalid');
+    expect(readSoundMode()).toBe('mute');
+    values.set('mj_sound_muted', '0');
+    expect(readSoundMode()).toBe('xiaoxiao');
+  });
+  it('falls back to Xiaoxiao if storage is unavailable', () => {
     vi.stubGlobal('localStorage', {
       getItem: () => {
         throw new Error('denied');
@@ -459,12 +467,14 @@ describe('local-only sound preference and accessible toggle', () => {
         throw new Error('denied');
       },
     });
-    expect(readSoundMuted()).toBe(true);
-    expect(() => saveSoundMuted(false)).not.toThrow();
+    expect(readSoundMode()).toBe('xiaoxiao');
+    expect(() => saveSoundMode('xuejie')).not.toThrow();
   });
-  it.each([true, false])('labels the current setting %s without relying on an icon', (muted) => {
-    const html = renderToStaticMarkup(createElement(SoundToggle, { muted, onToggle: () => {} }));
-    expect(html).toContain(muted ? '已静音' : '已开启');
-    expect(html).toContain(`aria-pressed="${!muted}"`);
+  it('renders a labeled, collapsed settings button', () => {
+    const html = renderToStaticMarkup(
+      createElement(SoundSettings, { mode: 'xiaoxiao', onChange: () => {} }),
+    );
+    expect(html).toContain('音效设置');
+    expect(html).toContain('aria-expanded="false"');
   });
 });

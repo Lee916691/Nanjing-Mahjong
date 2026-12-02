@@ -12,10 +12,11 @@ import { tableStatus } from './table-status';
 import { TableNotification } from './TableNotification';
 import type { TableNotice } from './table-notifications';
 import { TableHistory } from './TableHistory';
+import { TableRules } from './TableRules';
 import type { TableHistoryState } from './table-history';
-import { SoundToggle } from './SoundToggle';
+import { SoundSettings } from './SoundSettings';
 import { latestDiscardTile } from './table-feedback';
-import type { TableFeedback } from './table-feedback';
+import type { SoundMode, TableFeedback } from './table-feedback';
 import type { TableBroadcast } from './table-broadcasts';
 import { TableBroadcastDelta, TableBroadcastText } from './TableBroadcast';
 import { relativeSeat, roomModeName } from './room-mode';
@@ -276,8 +277,8 @@ export function MahjongTable({
   readable,
   onRoomOptions,
   onNextHand,
-  soundMuted = true,
-  onToggleSound,
+  soundMode = 'xiaoxiao',
+  onSoundModeChange,
   feedback,
   broadcasts = [],
 }: {
@@ -292,14 +293,14 @@ export function MahjongTable({
   readable: (value: string) => string;
   onRoomOptions?: () => void;
   onNextHand?: () => void;
-  soundMuted?: boolean;
-  onToggleSound?: () => void;
+  soundMode?: SoundMode;
+  onSoundModeChange?: (mode: SoundMode) => void;
   feedback?: TableFeedback;
   broadcasts?: TableBroadcast[];
 }) {
   const viewport = useRef<HTMLElement>(null);
   const board = useRef<HTMLDivElement>(null);
-  const tools = useRef<HTMLDetailsElement>(null);
+  const helpTrigger = useRef<HTMLButtonElement>(null);
   const helpClose = useRef<HTMLButtonElement>(null);
   const reopenResult = useRef<HTMLButtonElement>(null);
   const handPress = useRef<{ x: number; y: number; moved: boolean }>(null);
@@ -390,7 +391,7 @@ export function MahjongTable({
   );
   const closeHelp = () => {
     setHelp(false);
-    tools.current?.querySelector('summary')?.focus();
+    helpTrigger.current?.focus();
   };
   async function fullScreen() {
     const touchViewport = viewport.current?.closest('.app-viewport--touch');
@@ -439,34 +440,21 @@ export function MahjongTable({
         }}
       >
         <span className="table-room">房间 {room.id}</span>
-        {onToggleSound && <SoundToggle muted={soundMuted} onToggle={onToggleSound} />}
+        {onSoundModeChange && <SoundSettings mode={soundMode} onChange={onSoundModeChange} />}
         <TableHistory history={history} />
         {onRoomOptions && <button onClick={() => void roomOptions()}>房间选项</button>}
-        <details
-          className="table-menu"
-          ref={tools}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape' && event.currentTarget.open) {
-              event.preventDefault();
-              event.currentTarget.open = false;
-              event.currentTarget.querySelector('summary')?.focus();
-            }
-          }}
+        <button
+          type="button"
+          ref={helpTrigger}
+          aria-haspopup="dialog"
+          aria-expanded={help}
+          onClick={() => setHelp(true)}
         >
-          <summary>牌桌工具</summary>
-          <div>
-            <button
-              aria-expanded={help}
-              onClick={() => {
-                setHelp(true);
-                if (tools.current) tools.current.open = false;
-              }}
-            >
-              牌面说明
-            </button>
-            <button onClick={() => void fullScreen()}>{isFullscreen ? '退出全屏' : '全屏'}</button>
-          </div>
-        </details>
+          规则说明
+        </button>
+        <button type="button" className="fullscreen-toggle" onClick={() => void fullScreen()}>
+          {isFullscreen ? '退出全屏' : '全屏'}
+        </button>
       </div>
       <div className="table-board" ref={board}>
         <div className="table-stage">
@@ -713,72 +701,6 @@ export function MahjongTable({
                 : '等待恢复'}
             </button>
           )}
-          {help && (
-            <div
-              className="tile-help"
-              role="dialog"
-              aria-label="牌面说明"
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  closeHelp();
-                }
-              }}
-            >
-              <button
-                className="help-close"
-                ref={helpClose}
-                onClick={closeHelp}
-                aria-label="关闭牌面说明"
-              >
-                ×
-              </button>
-              <h3>认牌，一眼分明</h3>
-              <p>万字、筒点、竹条分别对应万、筒、条。一条以鸟形表示。</p>
-              <div className="tile-catalog">
-                {(['wan', 'tong', 'tiao'] as const).map((family) => (
-                  <div className="catalog-row" key={family}>
-                    <span>{{ wan: '万', tong: '筒', tiao: '条' }[family]}</span>
-                    <div>
-                      {Array.from({ length: 9 }, (_, i) => ({
-                        id: `${family}-${i + 1}-1`,
-                        label: `${i + 1}${{ wan: '万', tong: '筒', tiao: '条' }[family]}`,
-                        family,
-                      })).map((tile) => (
-                        <MahjongTile key={tile.id} tile={tile} />
-                      ))}
-                    </div>
-                  </div>
-                ))}
-                <div className="catalog-row">
-                  <span>字</span>
-                  <div>
-                    {['东', '南', '西', '北', '中', '发', '白'].map((label, i) => (
-                      <MahjongTile
-                        key={label}
-                        tile={{ id: `catalog-${i}`, label, family: i < 4 ? 'wind' : 'flower' }}
-                      />
-                    ))}
-                  </div>
-                </div>
-                <div className="catalog-row">
-                  <span>花</span>
-                  <div>
-                    {['梅', '兰', '竹', '菊', '春', '夏', '秋', '冬'].map((label, i) => (
-                      <MahjongTile
-                        key={label}
-                        tile={{ id: `flower-catalog-${i}`, label, family: 'flower' }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </div>
-              <p>
-                南京敞开头中，<b>中、发、白均作花牌</b>
-                ，会放入各家的花牌区。金框表示最新弃牌，副露中的牌位和朝向表示来牌方。
-              </p>
-            </div>
-          )}
           {fullScreenError && (
             <div className="fullscreen-error" role="status">
               {fullScreenError}
@@ -786,6 +708,33 @@ export function MahjongTable({
             </div>
           )}
         </div>
+        {help && (
+          <div
+            className="rules-dialog"
+            role="dialog"
+            aria-label="规则说明"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                closeHelp();
+              }
+            }}
+          >
+            <div className="rules-dialog-header">
+              <h3>{duo ? '双人和四人怎么计分' : '四人敞开头计分'}</h3>
+              <button
+                type="button"
+                className="help-close"
+                ref={helpClose}
+                onClick={closeHelp}
+                aria-label="关闭规则说明"
+              >
+                ×
+              </button>
+            </div>
+            <TableRules duo={duo} />
+          </div>
+        )}
         {showingResult && (
           <HandResult
             room={room}

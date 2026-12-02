@@ -16,6 +16,46 @@ import {
 const deck = createNanjingMahjongDeck();
 const tile = (id: TileId) => deck.find((t) => t.id === id) as OrdinaryHandTile;
 describe('complete match progression', () => {
+  it.each([false, true])(
+    'uses visible live waits, with a legal fallback on evaluation failure (%s)',
+    (broken) => {
+      const room = newPracticeRoom('human', '练习玩家');
+      const game = createGame({ dealerIndex: 1 });
+      game.phase = 'playing';
+      game.turnStage = 'waiting-for-discard';
+      game.pendingAction = { type: 'discard', playerIndex: 1, seat: 'south' };
+      // The first entity is the fallback. West has no unseen copies left.
+      const ids: TileId[] = [
+        'wind-east-1',
+        'wind-west-1',
+        'wan-1-1',
+        'wan-2-1',
+        'wan-3-1',
+        'wan-4-1',
+        'wan-5-1',
+        'wan-6-1',
+        'tiao-1-1',
+        'tiao-2-1',
+        'tiao-3-1',
+        'tong-1-1',
+        'tong-2-1',
+        'tong-3-1',
+      ];
+      game.players[1] = { ...game.players[1]!, hand: (broken ? ids.slice(0, 2) : ids).map(tile) };
+      game.players[2] = {
+        ...game.players[2]!,
+        discardPile: [tile('wind-west-2'), tile('wind-west-3'), tile('wind-west-4')].map(
+          (tile) => ({ tile }),
+        ),
+      };
+      room.match = { ...room.match!, currentHand: game };
+      room.practiceTurnAt = 1900;
+      advance(room, 1900);
+      expect(room.match.currentHand.players[1]!.discardPile[0]!.tile.id).toBe(
+        broken ? 'wind-east-1' : 'wind-west-1',
+      );
+    },
+  );
   it('publishes one bot discard per 900 ms and waits while the owner is away', () => {
     const room = newPracticeRoom('human', '练习玩家');
     room.match = {

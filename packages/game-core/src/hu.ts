@@ -806,7 +806,7 @@ function tileIdForFace(
     : `wind-${face.wind}-${copy}`;
 }
 
-function tileForFace(
+export function tileForFace(
   face: OrdinaryTileFace,
   copy: (typeof FOUR_COPY_INDEXES)[number],
 ): OrdinaryHandTile {

@@ -452,7 +452,7 @@ describe('Sites D1 room service', () => {
       replay.body.state?.tableEvents.filter((event) => event.type === 'hand-started'),
     ).toHaveLength(1);
     const stored = (await new CloudStore(env.DB).room(roomId))!.room;
-    expect(stored).toMatchObject({ format: 2, ruleSetId: 'nanjing-open-duo', rules: 'V1.0.12' });
+    expect(stored).toMatchObject({ format: 2, ruleSetId: 'nanjing-open-duo', rules: 'V1.0.13' });
     const before = JSON.stringify(stored.match);
     const poll = await call(env, '/api/poll', clients[1]!);
     const state = ((await poll.json()) as { state: RoomView }).state;

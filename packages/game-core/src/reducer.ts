@@ -692,6 +692,17 @@ export function drawReducer(state: GameState): GameState {
   return drawResolution.status === 'wall-exhausted' ? markHandEnded(nextState) : nextState;
 }
 
+/** Per-entity choices for the acting seat. State integrity is checked at dispatch. */
+export function getDiscardCandidates(state: GameState): readonly OrdinaryHandTile[] {
+  if (state.phase !== 'playing' || state.turnStage !== 'waiting-for-discard') return [];
+  const index = state.currentPlayerIndex;
+  const hand = state.players[index]?.hand ?? [];
+  if (!state.diHuDeclarations?.declarations.some((entry) => entry.playerIndex === index))
+    return hand;
+  const draw = state.selfDrawProvenance;
+  return draw?.playerIndex === index ? hand.filter((tile) => tile.id === draw.tileId) : [];
+}
+
 export function discardReducer(state: GameState, action: DiscardAction): GameState {
   const threeMouthState = validThreeMouthState(state);
   if (!threeMouthState) return state;
@@ -706,14 +717,7 @@ export function discardReducer(state: GameState, action: DiscardAction): GameSta
   }
 
   if (state.diHuDeclarations !== undefined && !validDiHuDeclarationState(state)) return state;
-  const diHuDeclaration = diHuDeclarationFor(state, state.currentPlayerIndex);
-  if (
-    diHuDeclaration &&
-    (state.selfDrawProvenance?.playerIndex !== state.currentPlayerIndex ||
-      state.selfDrawProvenance.tileId !== action.tileId)
-  ) {
-    return state;
-  }
+  if (!getDiscardCandidates(state).some((tile) => tile.id === action.tileId)) return state;
 
   if (
     !isValidSpecialDiscardTracking(state.specialDiscardTracking, state.players.length) ||
@@ -2265,7 +2269,7 @@ function updateSpecialDiscardRules(
   if (!sequence) return null;
   let winds = discardedTile.category === 'wind' ? [...sequence.winds] : [];
   let windEvent: PendingSpecialDiscardScoringEvent | null = null;
-  if (discardedTile.category === 'wind' && players.length === 4) {
+  if (discardedTile.category === 'wind') {
     if (!winds.includes(discardedTile.wind)) winds.push(discardedTile.wind);
     if (winds.length === WIND_TILE_KINDS.length) {
       const transfers = redirectTransfersForGangPackage(

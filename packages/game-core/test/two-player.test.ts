@@ -578,7 +578,7 @@ describe('two-player Nanjing open mode', () => {
         ...base,
         currentHand: {
           ...resolved,
-          handProgressFacts: { ...resolved.handProgressFacts, fourWindsGatheredCount: 1 },
+          handProgressFacts: { ...resolved.handProgressFacts, followDiscardPenaltyCount: 1 },
         },
       }),
     ).toThrow();
@@ -607,7 +607,7 @@ describe('two-player Nanjing open mode', () => {
     }
   });
 
-  it('uses the agreed real-time amounts and disables only the two excluded rules', () => {
+  it('uses the agreed real-time amounts and disables follow discard', () => {
     const rules = getRuleSet(duo);
     expect(rules.getAnGangScoreTransfers({ playerIndex: 1, playerCount: 2, meldId: 'a' })).toEqual([
       { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 20 },
@@ -619,7 +619,7 @@ describe('two-player Nanjing open mode', () => {
         receiverPlayerIndex: 1,
         completingWind: 'north',
       }),
-    ).toEqual([]);
+    ).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 10 }]);
     expect(
       rules.getSpecialDiscardScoreTransfers({
         source: 'follow-discard',
@@ -639,7 +639,51 @@ describe('two-player Nanjing open mode', () => {
     ).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 10 }]);
   });
 
-  it.each(['seven-pairs', 'flower-kong', 'four-identical-discards', 'combined'])(
+  it('gathers four winds across alternating turns and resets on a number discard', () => {
+    const discards = [
+      'wind-east-1',
+      'wind-south-1',
+      'wan-9-1',
+      'wind-west-1',
+      'wind-north-1',
+      'wind-north-2',
+      'wind-east-2',
+    ];
+    const completing = 'wind-south-2';
+    const hand = [...discards, completing, ...sevenPairs.slice(0, 5).map((entry) => entry.id)];
+    let state = waiting(hand.map(ordinary), ordinary('tong-9-4'));
+    for (const tileId of discards) {
+      state = applyAction(state, { type: 'DRAW_TILE' });
+      state = applyAction(state, { type: 'DISCARD_TILE', tileId });
+      state = applyAction(state, { type: 'PASS_REACTION', playerIndex: 0 });
+      state = applyAction(state, { type: 'RESOLVE_REACTION_WINDOW' });
+      state = applyAction(state, { type: 'DRAW_TILE' });
+      state = applyAction(state, {
+        type: 'DISCARD_TILE',
+        tileId: state.selfDrawProvenance!.tileId,
+      });
+      state = applyAction(state, { type: 'PASS_REACTION', playerIndex: 1 });
+      state = applyAction(state, { type: 'RESOLVE_REACTION_WINDOW' });
+    }
+    expect(state.handProgressFacts.fourWindsGatheredCount).toBe(0);
+    expect(state.specialDiscardTracking.windSequences[1]?.winds).toEqual(['west', 'north', 'east']);
+    state = applyAction(state, { type: 'DRAW_TILE' });
+    expect(applyAction(state, { type: 'DISCARD_TILE', tileId: 'wind-south-1' })).toBe(state);
+    const result = applyGameActionToMatch(
+      {
+        ...createMatch({ ruleSetId: duo }),
+        status: 'playing',
+        currentHandStatus: 'playing',
+        currentHand: state,
+      },
+      { type: 'DISCARD_TILE', tileId: completing },
+    );
+    expect(result.cumulativeScores).toEqual([990, 1010]);
+    expect(result.currentHand.handProgressFacts.fourWindsGatheredCount).toBe(1);
+    expect(result.currentHand.specialDiscardTracking.windSequences[1]?.winds).toEqual([]);
+  });
+
+  it.each(['seven-pairs', 'flower-kong', 'four-identical-discards', 'four-winds', 'combined'])(
     'continues the eighth turn for %s and resets the next hand facts',
     (reason) => {
       const state =
@@ -654,6 +698,7 @@ describe('two-player Nanjing open mode', () => {
         flowerKongCount: reason === 'flower-kong' || reason === 'combined' ? 1 : 0,
         fourIdenticalDiscardsPenaltyCount:
           reason === 'four-identical-discards' || reason === 'combined' ? 1 : 0,
+        fourWindsGatheredCount: reason === 'four-winds' ? 1 : 0,
       };
       const completed = completeCurrentHand({
         ...createMatch({ ruleSetId: duo }),

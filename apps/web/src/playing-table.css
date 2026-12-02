@@ -188,13 +188,15 @@
 .table-toolbar summary:hover {
   background: #365d4c;
 }
+.table-toolbar .fullscreen-toggle {
+  min-inline-size: 72px;
+}
 .table-toolbar .table-history {
   flex-shrink: 0;
   margin: 0;
   border: 0;
 }
-.table-toolbar .table-history-body,
-.table-menu[open] > div {
+.table-toolbar .table-history-body {
   position: absolute;
   z-index: 2;
   top: 100%;
@@ -204,13 +206,7 @@
   border: 1px solid #b3c2a65c;
   border-radius: 4px;
 }
-.table-menu[open] > div {
-  width: max-content;
-  display: grid;
-  gap: 4px;
-  padding: 4px;
-}
-.table-toolbar > .sound-toggle {
+.table-toolbar > .sound-settings {
   align-self: center;
   margin: 0;
 }
@@ -544,7 +540,6 @@
   outline: 2px solid currentColor;
   outline-offset: -4px;
 }
-.table--game .tile-help,
 .table--game .fullscreen-error {
   inset: 5px 5px auto;
   width: min(760px, calc(100% - 10px));
