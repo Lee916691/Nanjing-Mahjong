@@ -13,6 +13,7 @@ import { TableNotification } from './TableNotification';
 import type { TableNotice } from './table-notifications';
 import { TableHistory } from './TableHistory';
 import { TableRules } from './TableRules';
+import { TableActions } from './TableActions';
 import type { TableHistoryState } from './table-history';
 import { SoundSettings } from './SoundSettings';
 import { latestDiscardTile } from './table-feedback';
@@ -304,6 +305,7 @@ export function MahjongTable({
   const helpClose = useRef<HTMLButtonElement>(null);
   const reopenResult = useRef<HTMLButtonElement>(null);
   const handPress = useRef<{ x: number; y: number; moved: boolean }>(null);
+  const sealPress = useRef<{ x: number; y: number; time: number; navigation: boolean }>(null);
   const duo = room.ruleSetId === 'nanjing-open-duo';
   useLayoutEffect(() => {
     const node = board.current;
@@ -358,7 +360,7 @@ export function MahjongTable({
   const matching = enabled ? (hovered ?? selectedTile?.label ?? null) : null;
   const canDiscard = discards.length > 0;
   const otherChoices = room.actions.choices.filter((choice) => choice.kind !== 'discard');
-  otherChoices.sort((a, b) => Number(a.kind === 'pass') - Number(b.kind === 'pass'));
+  const hasSeals = otherChoices.length > 0 && room.phase !== 'waiting-for-di-hu-decision';
   const latestDiscard =
     room.responseWindow?.source !== 'bu-gang' ? latestDiscardTile(room) : undefined;
   const clearSelection = () => {
@@ -388,6 +390,30 @@ export function MahjongTable({
       <i />
       {status.title}
     </div>
+  );
+  const actionContext = (
+    <>
+      <div className={status.title ? 'action-hint' : undefined} role="status">
+        {status.title && turnBanner}
+        {selectedTile && enabled
+          ? `${selectedTile.label}已选 · 再点这张牌或按「出牌」`
+          : status.hint}
+      </div>
+      {selectedTile && enabled && (
+        <button type="button" onClick={clearSelection}>
+          取消选择
+        </button>
+      )}
+      {canDiscard && (
+        <button
+          className="primary discard-action"
+          disabled={!enabled || !selectedTile}
+          onClick={() => selectedTile && discard && act(discard)}
+        >
+          出牌
+        </button>
+      )}
+    </>
   );
   const closeHelp = () => {
     setHelp(false);
@@ -456,7 +482,7 @@ export function MahjongTable({
           {isFullscreen ? '退出全屏' : '全屏'}
         </button>
       </div>
-      <div className="table-board" ref={board}>
+      <div className={`table-board${hasSeals ? ' has-action-seals' : ''}`} ref={board}>
         <div className="table-stage">
           <svg className="jinling-water" viewBox="0 0 300 100" aria-hidden="true">
             <use href={`${jinlingArt}#river-art`} />
@@ -655,37 +681,38 @@ export function MahjongTable({
             </div>
           </div>
           <div className="action-bar" style={revealedSeats ? { visibility: 'hidden' } : undefined}>
-            <div className={status.title ? 'action-hint' : undefined} role="status">
-              {status.title && turnBanner}
-              {selectedTile && enabled
-                ? `${selectedTile.label}已选 · 再点这张牌或按「出牌」`
-                : status.hint}
-            </div>
-            {selectedTile && enabled && (
-              <button type="button" onClick={clearSelection}>
-                取消选择
-              </button>
-            )}
-            {canDiscard && (
-              <button
-                className="primary discard-action"
-                disabled={!enabled || !selectedTile}
-                onClick={() => selectedTile && discard && act(discard)}
+            {hasSeals ? (
+              <TableActions
+                key={[
+                  room.id,
+                  room.self,
+                  room.hand,
+                  room.revision,
+                  enabled,
+                  ...otherChoices.map((choice) => choice.token),
+                ].join(':')}
+                choices={otherChoices}
+                enabled={enabled}
+                act={act}
               >
-                出牌
-              </button>
+                {actionContext}
+              </TableActions>
+            ) : (
+              <>
+                {actionContext}
+                {otherChoices.map((choice) => (
+                  <button
+                    key={choice.token}
+                    className={choice.kind === 'pass' ? 'pass-action' : undefined}
+                    data-kind={choice.kind}
+                    disabled={!enabled}
+                    onClick={() => act(choice)}
+                  >
+                    {choice.label}
+                  </button>
+                ))}
+              </>
             )}
-            {otherChoices.map((choice) => (
-              <button
-                key={choice.token}
-                className={choice.kind === 'pass' ? 'pass-action' : undefined}
-                data-kind={choice.kind}
-                disabled={!enabled}
-                onClick={() => act(choice)}
-              >
-                {choice.label}
-              </button>
-            ))}
           </div>
           {room.result && hideResult && (
             <button
@@ -757,6 +784,24 @@ export function MahjongTable({
       className={`table table--game table--jinling${duo ? ' table--duo' : ''}`}
       aria-label="麻将桌"
       ref={viewport}
+      onClickCapture={(event) => {
+        if (!event.detail) return;
+        const { clientX: x, clientY: y, timeStamp: time } = event;
+        const previous = sealPress.current;
+        const seal = (event.target as Element).closest<HTMLButtonElement>('.action-seal');
+        if (
+          !seal?.dataset.navigation &&
+          previous &&
+          (previous.navigation || event.detail > 1) &&
+          time - previous.time < 350 &&
+          Math.hypot(x - previous.x, y - previous.y) < 10
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        if (seal) sealPress.current = { x, y, time, navigation: !!seal.dataset.navigation };
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !event.defaultPrevented) clearSelection();
       }}

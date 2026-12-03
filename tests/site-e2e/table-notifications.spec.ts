@@ -152,7 +152,7 @@ test('pause and errors keep priority, then draw and settlement remain readable b
   online.add('p2');
   await expect(page.locator('.table-event-notice')).toContainText('花杠成立');
   control.reject = true;
-  await page.getByRole('button', { name: '补杠 7万', exact: true }).click();
+  await page.getByRole('button', { name: '杠', exact: true }).click();
   await expect(page.locator('.notice')).toContainText('操作已失效');
   await expect(page.locator('.table-event-notice')).toHaveCount(0);
   // Reconnect clears the error and baselines past facts rather than replaying them.
@@ -189,7 +189,7 @@ test('robbed bu-gang only notifies authoritative hu, and final match notices sur
   page,
 }) => {
   const { room, online, publish } = await mount(page);
-  await page.getByRole('button', { name: '补杠 7万', exact: true }).click();
+  await page.getByRole('button', { name: '杠', exact: true }).click();
   await expect(page.locator('.turn-banner')).toContainText('等待抢补杠胡响应');
   await expect(page.locator('.table-event-notice')).toHaveCount(0);
   for (const seat of [1, 2, 3]) {

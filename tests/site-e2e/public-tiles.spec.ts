@@ -154,7 +154,7 @@ test('four viewpoints share public kong faces and back/face/face/back through re
         return page;
       }),
     );
-    await pages[0]!.getByRole('button', { name: '暗杠 1万', exact: true }).click();
+    await pages[0]!.getByRole('button', { name: '杠', exact: true }).click();
     for (const [self, page] of pages.entries()) {
       const meld = page.locator('[data-owner="0"] .meld[aria-label="暗杠 1万"]');
       await expect(meld).toBeVisible();
@@ -197,7 +197,7 @@ test('four viewpoints share public kong faces and back/face/face/back through re
         JSON.stringify(state.players.flatMap((player: { melds: unknown[] }) => player.melds)),
       ).not.toMatch(/"id"\s*:/);
     }
-    await pages[0]!.getByRole('button', { name: '自摸胡', exact: true }).click();
+    await pages[0]!.getByRole('button', { name: '胡', exact: true }).click();
     for (const page of pages) {
       await expect(page.locator('.hand-result')).toBeVisible();
       await page.locator('.hand-score-details > summary').click();
@@ -248,7 +248,7 @@ test('necessary hand IDs still select and submit a real discard after a conceale
     });
   });
   await page.goto('/');
-  await page.getByRole('button', { name: '暗杠 1万', exact: true }).click();
+  await page.getByRole('button', { name: '杠', exact: true }).click();
   await page.locator('.hand').getByRole('button', { name: '东', exact: true }).last().click();
   await page.getByRole('button', { name: '出牌', exact: true }).click();
   await expect(page.locator('.tile.latest')).toHaveAttribute('data-face', '东');

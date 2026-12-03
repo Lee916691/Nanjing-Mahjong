@@ -270,13 +270,13 @@ test('a real discard is emphasized without blocking reactions; unconfirmed and r
   const { room, control } = await mount(page);
   await selectSound(page, '晓晓');
   control.reject = true;
-  await page.getByRole('button', { name: '补杠 7万', exact: true }).click();
+  await page.getByRole('button', { name: '杠', exact: true }).click();
   await expect(page.locator('.notice')).toContainText('操作已失效');
   expect(await played(page)).toEqual([]);
   expect(await targets(page)).toEqual([]);
   control.reject = false;
   await page.reload();
-  await page.getByRole('button', { name: '补杠 7万', exact: true }).click();
+  await page.getByRole('button', { name: '杠', exact: true }).click();
   await expect(page.locator('.turn-banner')).toContainText('等待抢补杠胡响应');
   await expect(page.locator('.seat-region[data-seat="0"] .table-broadcast')).toHaveText(
     '等待抢补杠响应',

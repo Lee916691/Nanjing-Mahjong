@@ -146,7 +146,7 @@ test('legal two-player fixtures continue the eighth turn, then finish with two c
       room.epoch++;
       room.revision++;
       await expect(pages[winner]!.locator('.hand .tile')).toHaveCount(14);
-      await pages[winner]!.getByRole('button', { name: '自摸胡', exact: true }).click();
+      await pages[winner]!.getByRole('button', { name: '胡', exact: true }).click();
       if (hand === 9) break;
       if (hand === 8) {
         expect(room.match!.effectiveDealerTurn).toBe(8);

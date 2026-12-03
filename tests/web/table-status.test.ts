@@ -157,7 +157,7 @@ describe('table state wording', () => {
         }),
       );
       expect(html).not.toContain(' active');
-      expect(html).toMatch(/disabled=""[^>]*>胡<\/button>/);
+      expect(html).toMatch(/<button[^>]*data-kind="hu"[^>]*disabled=""/);
       expect(html).not.toContain('your-turn');
     }
   });

@@ -720,7 +720,16 @@ export function App() {
                   connected={connected}
                   pending={pending}
                   confirmationUnknown={Boolean(retry)}
-                  onAction={(choice) => command('game:action', { token: choice.token })}
+                  onAction={(choice) => {
+                    const latest = roomRef.current;
+                    if (
+                      latest &&
+                      !latest.paused &&
+                      !latest.result &&
+                      latest.actions.choices.some((current) => current.token === choice.token)
+                    )
+                      command('game:action', { token: choice.token });
+                  }}
                   readable={readable}
                   onRoomOptions={() => setRoomOptions(true)}
                   onNextHand={() => command('room:next-ready', { token: room.nextHandToken })}

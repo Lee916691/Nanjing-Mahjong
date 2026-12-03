@@ -59,10 +59,8 @@ for (const selfDraw of [false, true]) {
       );
       const actor = pages[1]!;
       await actor.reload();
-      await expect(
-        actor.getByRole('button', { name: selfDraw ? '自摸胡' : '胡', exact: true }),
-      ).toBeVisible();
-      await expect(actor.getByRole('button', { name: /^(暗杠|明杠|碰)/ })).toHaveCount(0);
+      await expect(actor.getByRole('button', { name: '胡', exact: true })).toBeVisible();
+      await expect(actor.getByRole('button', { name: /^(杠|碰)$/ })).toHaveCount(0);
       if (!selfDraw) {
         await expect(actor.getByRole('button', { name: '过', exact: true })).toBeVisible();
         await expect(actor.locator('.turn-banner')).toHaveText('请选择响应操作');
@@ -74,7 +72,7 @@ for (const selfDraw of [false, true]) {
         ).toHaveCount(0);
         await actor.screenshot({ path: info.outputPath('phone-response.png') });
       }
-      await actor.getByRole('button', { name: selfDraw ? '自摸胡' : '胡', exact: true }).click();
+      await actor.getByRole('button', { name: '胡', exact: true }).click();
       for (const page of pages) {
         await expect(page.getByText('三嘴包子', { exact: false }).first()).toBeVisible();
         await page.locator('.hand-score-details > summary').click();

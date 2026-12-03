@@ -65,10 +65,10 @@ test('submission waits for confirmation, then follows the authoritative rob-kong
   control.hold = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await page.getByRole('button', { name: '补杠 7万', exact: true }).click();
+  await page.getByRole('button', { name: '杠', exact: true }).click();
   await expect(page.locator('.turn-banner')).toHaveText('正在提交操作…');
   await expect(page.locator('.action-hint')).toContainText('等待服务端确认');
-  await expect(page.getByRole('button', { name: '补杠 7万', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '杠', exact: true })).toBeDisabled();
   release();
   await expect(page.locator('.turn-banner')).toContainText('玩家0声明补杠 · 等待抢补杠胡响应');
   await expect(page.locator('.seat-region.response-source')).toHaveAttribute('data-seat', '0');
@@ -83,12 +83,12 @@ test('server rejection restores the stage while a lost acknowledgement uses the 
 }) => {
   const { control, ids } = await mount(page);
   control.reject = true;
-  await page.getByRole('button', { name: '补杠 7万', exact: true }).click();
+  await page.getByRole('button', { name: '杠', exact: true }).click();
   await expect(page.locator('.notice')).toContainText('操作已失效');
   await expect(page.locator('.turn-banner')).toHaveText('轮到你出牌');
   control.reject = false;
   control.drop = true;
-  await page.getByRole('button', { name: '补杠 7万', exact: true }).click();
+  await page.getByRole('button', { name: '杠', exact: true }).click();
   await expect(page.locator('.notice')).toContainText('尚未收到确认');
   await expect(page.locator('.turn-banner')).toHaveText('尚未收到操作确认');
   await expect(page.locator('.action-bar button:enabled')).toHaveCount(0);

@@ -386,6 +386,32 @@ for (const duo of [false, true]) {
     await expect(hand.locator('.selected')).toHaveCount(0);
 
     await second.tap();
+    room.epoch++;
+    room.revision++;
+    await expect(hand.locator('.selected')).toHaveCount(0);
+    const target = (await second.boundingBox())!;
+    const originalX = Math.round(target.x + target.width / 2);
+    const originalY = Math.round(target.y + target.height - 2);
+    await page.touchscreen.tap(originalX, originalY);
+    expect(commands).toHaveLength(0);
+    await expect(second).toHaveAttribute('aria-pressed', 'true');
+    const fresh = view(room, 'p0', online, room.secret);
+    const expected = fresh.actions.choices.find(
+      (choice) => choice.tileId === fresh.players[0]!.hand![1]!.id,
+    );
+    await page.touchscreen.tap(originalX, originalY);
+    await expect.poll(() => commands.length).toBe(1);
+    expect(commands[0]!.token).toBe(expected?.token);
+    expect(await page.evaluate(() => visualViewport?.scale)).toBe(1);
+  });
+
+  test(`${duo ? 'two' : 'four'}-player touch drag on a selected hand tile sends no command`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 640, height: 320 });
+    const { commands } = await mount(page, denseRoom(duo));
+    const second = page.locator('.hand button').nth(1);
+    await second.tap();
     const tile = (await second.boundingBox())!;
     const x = Math.round(tile.x + tile.width / 2);
     const y = Math.round(tile.y + tile.height / 2);
@@ -397,23 +423,6 @@ for (const duo of [false, true]) {
     });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     expect(commands).toHaveLength(0);
-
-    room.epoch++;
-    room.revision++;
-    await expect(hand.locator('.selected')).toHaveCount(0);
-    const target = (await second.boundingBox())!;
-    const originalX = Math.round(target.x + target.width / 2);
-    const originalY = Math.round(target.y + target.height - 2);
-    await page.touchscreen.tap(originalX, originalY);
-    expect(commands).toHaveLength(0);
-    const fresh = view(room, 'p0', online, room.secret);
-    const expected = fresh.actions.choices.find(
-      (choice) => choice.tileId === fresh.players[0]!.hand![1]!.id,
-    );
-    await page.touchscreen.tap(originalX, originalY);
-    await expect.poll(() => commands.length).toBe(1);
-    expect(commands[0]!.token).toBe(expected?.token);
-    expect(await page.evaluate(() => visualViewport?.scale)).toBe(1);
   });
 
   test(`${duo ? 'two' : 'four'}-player fixed landscape scales the desktop geometry and touch dragging keeps the page still`, async ({
@@ -519,7 +528,7 @@ for (const [first, second] of [
   ['an-gang', 'bu-gang'],
   ['bu-gang', 'an-gang'],
 ]) {
-  test(`four-player table offers ${second} after completing ${first}`, async ({ page }) => {
+  test(`four-player table offers ${second} after completing ${first}`, async ({ page }, info) => {
     const saved = buGangRoom();
     const state = saved.match!.currentHand;
     state.wall = ['tong-1-4', 'tong-9-4', 'tong-8-4'].map(ordinary);
@@ -556,22 +565,81 @@ for (const [first, second] of [
       ].map(ordinary),
     );
     await page.setViewportSize({ width: 844, height: 390 });
-    const kongButton = (kind: string) => page.locator(`.action-bar [data-kind="${kind}"]`);
-    await mount(page, saved);
-    await expect(kongButton(first!)).toBeEnabled();
-    await expect(kongButton(second!)).toBeEnabled();
-    await kongButton(first!).tap();
+    const { commands, room } = await mount(page, saved);
+    const gang = page.getByRole('button', { name: '杠', exact: true });
+    const target = page.getByRole('button', {
+      name: first === 'an-gang' ? '一万' : '七筒',
+      exact: true,
+    });
+    const back = page.getByRole('button', { name: '返回', exact: true });
+    await gang.tap();
+    await expect(page.locator('.seal-row button')).toHaveText(['一万', '七筒', '‹‹返回']);
+    await page.locator('.seal-face').evaluateAll(async (nodes) => {
+      await Promise.all(
+        nodes.flatMap((node) => node.getAnimations().map((animation) => animation.finished)),
+      );
+    });
+    await page.screenshot({ path: info.outputPath('kong-targets.png') });
+    await back.tap();
+    await expect(gang).toBeVisible();
+    await expect(page.getByRole('button', { name: '出牌', exact: true })).toBeVisible();
+    await gang.tap();
+    room.epoch++;
+    room.revision++;
+    await expect(back).toHaveCount(0);
+    await gang.tap();
+    expect(commands).toHaveLength(0);
+    const expected = view(
+      room,
+      'p0',
+      new Set(['p0', 'p1', 'p2', 'p3']),
+      room.secret,
+    ).actions.choices.find((choice) => choice.kind === first)!;
+    await target.tap();
     await expect(page.locator('.hand .drawn')).toHaveAttribute('data-face', '8筒');
-    await expect(kongButton(second!)).toBeEnabled();
-    await kongButton(second!).tap();
+    expect(commands.map((command) => command.token)).toEqual([expected.token]);
+    await gang.tap();
     await expect(page.locator('.hand .drawn')).toHaveAttribute('data-face', '9筒');
     await expect(page.locator('.hand .tile')).toHaveCount(8);
     await expect(page.locator('.self-open [data-meld-kind="an-gang"]')).toHaveCount(1);
     await expect(page.locator('.self-open [data-meld-kind="bu-gang"]')).toHaveCount(1);
-    await expect(kongButton(first!)).toHaveCount(0);
-    await expect(kongButton(second!)).toHaveCount(0);
+    await expect(gang).toHaveCount(0);
+    expect(commands).toHaveLength(2);
   });
 }
+
+test('two-player kong picker restores hu and leaves the table geometry fixed', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  const { room, commands } = await mount(page, denseRoom(true));
+  const buttons = page.locator('.seal-label');
+  await expect(buttons).toHaveText(['杠', '胡']);
+  const geometry = () =>
+    Promise.all(
+      ['.table-stage', '.hand', '.river--0', '.self-open'].map((selector) =>
+        page.locator(selector).boundingBox(),
+      ),
+    );
+  const initial = await geometry();
+  const gang = page.getByRole('button', { name: '杠', exact: true });
+  await gang.focus();
+  await page.keyboard.press('Enter');
+  await expect(buttons).toHaveText(['一万', '二万', '三万', '返回']);
+  expect(await geometry()).toEqual(initial);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.screenshot({ path: info.outputPath('duo-kong-targets.png') });
+  await page.keyboard.press('Escape');
+  await expect(gang).toBeFocused();
+  await expect(buttons).toHaveText(['杠', '胡']);
+  await gang.tap();
+  await page.getByRole('button', { name: '返回', exact: true }).tap();
+  expect(commands).toHaveLength(0);
+  const tileId = room.match!.currentHand.players[0]!.hand[0]!.id;
+  apply(room, { type: 'DISCARD_TILE', tileId });
+  await expect(buttons).toHaveCount(0);
+  expect(await geometry()).toEqual(initial);
+});
 
 test('desktop double-click discards once and repeated keyboard selection does not discard', async ({
   browser,
@@ -625,7 +693,11 @@ test('peng, gang and hu stand out together on desktop and the smallest phone', a
     apply(room, { type: 'DISCARD_TILE', tileId: 'wan-1-4' });
     return room;
   };
-  const desktop = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+  const desktop = await browser.newContext({
+    hasTouch: false,
+    isMobile: false,
+    viewport: { width: 1366, height: 768 },
+  });
   try {
     const desktopPage = await desktop.newPage();
     await page.setViewportSize({ width: 640, height: 320 });
@@ -638,32 +710,51 @@ test('peng, gang and hu stand out together on desktop and the smallest phone', a
     ] as const) {
       await surface.setViewportSize(viewport);
       const bar = surface.locator('.action-bar');
-      for (const [label, color] of [
-        ['碰', /rgb\(69, 94, 75\)/],
-        ['明杠', /rgb\(69, 94, 75\)/],
-        ['胡', /rgb\(167, 97, 72\)/],
-      ] as const) {
-        const button = bar.getByRole('button', { name: label, exact: true });
+      const seals = bar.locator('.action-seal');
+      await expect(seals.locator('.seal-label')).toHaveText(['碰', '杠', '胡', '过']);
+      const rotated = viewport.width < viewport.height;
+      const mobile = name !== 'desktop';
+      const boxes = [];
+      for (const [index, color] of [
+        '83, 139, 121',
+        '226, 187, 115',
+        '206, 105, 83',
+        '101, 119, 110',
+      ].entries()) {
+        const button = seals.nth(index);
         await expect(button).toBeEnabled();
-        await expect(button).toBeInViewport({ ratio: 0.99 });
-        await expect(button).toHaveCSS('background-image', color);
-        expect(
-          await button.evaluate((node) => parseFloat(getComputedStyle(node).height)),
-        ).toBeCloseTo(44, 0);
-        await expect(button).toHaveCSS('min-width', '58px');
-        await expect(button).toHaveCSS('font-size', '15px');
+        await expect(button).toBeInViewport({ ratio: 0.999 });
+        await expect(button.locator('.seal-face')).toHaveCSS('background-image', new RegExp(color));
+        const box = (await button.boundingBox())!;
+        const [w, h] = rotated ? [box.height, box.width] : [box.width, box.height];
+        expect(w).toBeCloseTo(index === 3 ? (mobile ? 48 : 64) : mobile ? 52 : 72, 0);
+        expect(h).toBeCloseTo(index === 3 ? (mobile ? 52 : 70) : mobile ? 56 : 78, 0);
+        boxes.push(box);
       }
-      const pass = bar.getByRole('button', { name: '过', exact: true });
-      await expect(pass).toBeEnabled();
-      await expect(pass).toBeInViewport({ ratio: 0.99 });
-      expect(await pass.evaluate((node) => parseFloat(getComputedStyle(node).height))).toBeCloseTo(
-        44,
-        0,
-      );
-      if (name !== 'phone-rotated')
-        await surface.screenshot({ path: info.outputPath(`${name}.png`) });
+      for (let i = 1; i < boxes.length; i++) {
+        const before = boxes[i - 1]!,
+          after = boxes[i]!;
+        const gap = rotated
+          ? after.y - before.y - before.height
+          : after.x - before.x - before.width;
+        expect(gap).toBeGreaterThanOrEqual(
+          (mobile ? 12 : 20) + (i === 3 ? (mobile ? 4 : 6) : 0) - 0.2,
+        );
+        const x = rotated ? after.x + after.width / 2 : after.x - gap / 2;
+        const y = rotated ? after.y - gap / 2 : after.y + after.height / 2;
+        expect(
+          await surface.evaluate(
+            ([x, y]) => !!document.elementFromPoint(x!, y!)?.closest('button'),
+            [x, y],
+          ),
+        ).toBe(false);
+        await surface.mouse.click(x, y);
+      }
+      await expect(seals).toHaveCount(4);
+      await surface.screenshot({ path: info.outputPath(name + '.png') });
     }
-    await page.getByRole('button', { name: '明杠', exact: true }).tap();
+    const ming = page.getByRole('button', { name: '杠', exact: true });
+    await ming.dblclick();
     await expect.poll(() => commands.length).toBe(1);
   } finally {
     await desktop.close();
@@ -730,7 +821,7 @@ test('touch selection and open panels survive rotation; pending and lost acknowl
     release = resolve;
   });
   control.drop = true;
-  await page.getByRole('button', { name: '暗杠 1万', exact: true }).tap();
+  await page.getByRole('button', { name: '杠', exact: true }).tap();
   await expect(page.locator('.turn-banner')).toContainText('正在提交');
   await page.setViewportSize({ width: 667, height: 375 });
   await expect(page.locator('.action-bar button:enabled')).toHaveCount(0);
@@ -1054,7 +1145,7 @@ test('a two-player winning action still uses the original legal choices on a pho
   apply(saved, { type: 'DRAW_TILE' });
   await page.setViewportSize({ width: 667, height: 375 });
   const { commands } = await mount(page, saved, winner);
-  await page.getByRole('button', { name: '自摸胡', exact: true }).tap();
+  await page.getByRole('button', { name: '胡', exact: true }).tap();
   await expect(page.locator('.hand-result')).toBeVisible();
   expect(commands).toHaveLength(1);
 });
