@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { io } from './cloud-socket';
-import type { CloudSocket as Socket } from './cloud-socket';
+import type { RoomSocket } from './cloud-socket';
 import type {
   RoomView,
   RoomEvent,
@@ -8,9 +8,10 @@ import type {
   CommandAck,
   RoomRuleSetId,
 } from '@nanjing-mahjong/shared-types';
-import { isSupportedRoomMode, roomModeName } from './room-mode';
+import { isSupportedRoomMode, roomModeName, seatName } from './room-mode';
 
 import jinlingArt from './assets/jinling-table.svg?url&no-inline';
+import { BotAvatar } from './BotAvatar';
 import { MahjongTable } from './MahjongTable';
 import { ScoreDetails } from './ScoreDetails';
 import { TableNotification } from './TableNotification';
@@ -67,11 +68,12 @@ function readable(value: string) {
     .map((v) => labels[v] ?? v)
     .join(' · ');
 }
-let sessionRequest: Promise<{ roomId: string | null }> | undefined;
+type SessionReply = { roomId: string | null; transport?: 'socket.io' };
+let sessionRequest: Promise<SessionReply> | undefined;
 function openSession() {
   sessionRequest ??= fetch('/api/session', { method: 'POST' }).then(async (response) => {
     if (!response.ok) throw new Error('无法建立会话');
-    return (await response.json()) as { roomId: string | null };
+    return (await response.json()) as SessionReply;
   });
   return sessionRequest;
 }
@@ -92,11 +94,23 @@ export function App() {
   const [pending, setPending] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [roomOptions, setRoomOptions] = useState(false);
+  const [botPicker, setBotPicker] = useState<{ roomId: string; seat?: number } | null>(null);
+  const [botVersion, setBotVersion] = useState('1.0.1');
+  const botOptions = room?.botOptions ?? [{ version: '1.0.1', name: '雨雀V1.0.1' }];
+  const selectedBot = botOptions.find(({ version }) => version === botVersion) ?? botOptions[0]!;
+  const botVersionSelect = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (botPicker) botVersionSelect.current?.focus();
+  }, [botPicker]);
+  function chooseBot(roomId: string, seat?: number) {
+    setBotVersion('1.0.1');
+    setBotPicker({ roomId, seat });
+  }
   const roomOptionsPanel = useRef<HTMLElement>(null);
   const scoreLog = useRef<HTMLDetailsElement>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [away, setAway] = useState(() => sessionStorage.getItem('mj_away') === '1');
-  const socketRef = useRef<Socket | null>(null);
+  const socketRef = useRef<RoomSocket | null>(null);
   const roomRef = useRef<RoomView | null>(null);
   const inFlight = useRef(false);
   const [retry, setRetry] = useState<{ event: RoomEvent; cmd: RoomCommand } | null>(null);
@@ -162,15 +176,17 @@ export function App() {
   }, [room]);
   useEffect(() => {
     let disposed = false;
-    let socket: Socket | undefined;
+    let socket: RoomSocket | undefined;
     void openSession()
-      .then((data) => {
+      .then(async (data) => {
+        const openLocalSocket =
+          data.transport === 'socket.io' ? (await import('socket.io-client')).io : undefined;
         if (disposed) return;
         if (data.roomId) {
           setRoomId(data.roomId);
           history.replaceState(null, '', `?room=${data.roomId}`);
         }
-        socket = io({ autoConnect: false });
+        socket = (openLocalSocket ?? io)({ autoConnect: false });
         socketRef.current = socket;
         socket.on('connect', () => {
           setConnected(true);
@@ -341,6 +357,8 @@ export function App() {
   const finished = room?.status === 'completed' || room?.status === 'ended';
   const playing = (room?.status === 'playing' || !!revealedSeats) && !away;
   const duo = room?.ruleSetId === 'nanjing-open-duo';
+  const managesBots =
+    room?.ruleSetId === 'nanjing-open' && room.status === 'waiting' && room.self === room.host;
   const seatsNeeded = room?.players.filter((player) => !player?.connected || !player.ready).length;
   useEffect(() => {
     const viewport = pageRoot.current?.closest('.app-viewport--touch');
@@ -453,18 +471,6 @@ export function App() {
                   创建房间
                 </button>
                 <button onClick={() => openLobbyPage('join')}>加入房间</button>
-                <button
-                  disabled={!connected || pending || Boolean(retry)}
-                  onClick={() =>
-                    command('room:create', {
-                      practice: true,
-                      name: name.trim() || '玩家',
-                      roomId: undefined,
-                    })
-                  }
-                >
-                  四人练习
-                </button>
               </div>
             </div>
           ) : (
@@ -544,9 +550,7 @@ export function App() {
             <section className="room-bar">
               <div>
                 <span className="eyebrow">
-                  {room.practice
-                    ? roomModeName(room)
-                    : `好友房 · ${room.id} · ${roomModeName(room)}`}
+                  好友房 · {room.id} · {roomModeName(room)}
                 </span>
                 <h2>
                   {room.status === 'waiting'
@@ -557,17 +561,13 @@ export function App() {
                 </h2>
               </div>
               <div className="buttons">
-                {!room.practice && (
-                  <>
-                    <button onClick={() => void copyRoomId(room.id)}>复制房间号</button>
-                    <button
-                      className={room.status === 'waiting' ? 'primary' : undefined}
-                      onClick={() => void share()}
-                    >
-                      复制邀请链接
-                    </button>
-                  </>
-                )}
+                <button onClick={() => void copyRoomId(room.id)}>复制房间号</button>
+                <button
+                  className={room.status === 'waiting' ? 'primary' : undefined}
+                  onClick={() => void share()}
+                >
+                  复制邀请链接
+                </button>
                 <button className="room-options-trigger" onClick={() => setRoomOptions(true)}>
                   房间选项
                 </button>
@@ -578,7 +578,7 @@ export function App() {
             </section>
           )}
           {room.status === 'waiting' ? (
-            <section className="waiting lobby-felt">
+            <section className={`waiting lobby-felt${managesBots ? ' waiting--bot-controls' : ''}`}>
               <div className={duo ? 'seat-grid seat-grid--duo' : 'seat-grid'}>
                 {room.players.map((player, i) => (
                   <article
@@ -586,7 +586,9 @@ export function App() {
                     key={i}
                   >
                     <span className="seat-wind">
-                      {player ? (
+                      {player?.botVersion ? (
+                        <BotAvatar />
+                      ) : player ? (
                         <svg viewBox="0 0 64 64" aria-hidden="true">
                           <use href={`${jinlingArt}#av${i}`} />
                         </svg>
@@ -610,10 +612,34 @@ export function App() {
                       {i === room.host ? '房主 ' : ''}
                       {i === room.self ? '你' : ''}
                     </small>
+                    {managesBots && (!player || player.botVersion) && (
+                      <button
+                        type="button"
+                        className="seat-bot-control"
+                        aria-label={`${player ? '移除人机' : '添加人机'}（${seats[i]}位）`}
+                        disabled={!enabled}
+                        onClick={() => {
+                          if (player) command('room:remove-bot', { seat: i });
+                          else chooseBot(room.id, i);
+                        }}
+                      >
+                        {player ? '移除人机' : '添加人机'}
+                      </button>
+                    )}
                   </article>
                 ))}
               </div>
               <div className="waiting-actions">
+                {managesBots && (
+                  <button
+                    type="button"
+                    className="fill-bots-control"
+                    disabled={!enabled || room.players.every(Boolean)}
+                    onClick={() => chooseBot(room.id)}
+                  >
+                    一键补齐人机
+                  </button>
+                )}
                 <button
                   className="primary"
                   disabled={!enabled}
@@ -663,7 +689,7 @@ export function App() {
                         return (
                           <div key={p.seat} data-rank={rank}>
                             <span>第 {rank} 名</span>
-                            <strong>{p.name}</strong>
+                            <strong>{seatName(p)}</strong>
                             <b>{p.score}</b>
                             <small>
                               {p.score - 1000 >= 0 ? '+' : ''}
@@ -752,6 +778,56 @@ export function App() {
           )}
         </>
       )}
+      {botPicker && room?.id === botPicker.roomId && managesBots && !away && (
+        <div className="modal-backdrop" onClick={() => setBotPicker(null)}>
+          <form
+            className="confirm bot-version-picker"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="bot-version-title"
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setBotPicker(null);
+            }}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const { seat } = botPicker;
+              setBotPicker(null);
+              if (!enabled) return;
+              if (seat === undefined)
+                command('room:fill-bots', { botVersion: selectedBot.version });
+              else command('room:add-bot', { seat, botVersion: selectedBot.version });
+            }}
+          >
+            <h2 id="bot-version-title">
+              {botPicker.seat === undefined
+                ? '一键补齐人机'
+                : `添加人机（${seats[botPicker.seat]}位）`}
+            </h2>
+            <label htmlFor="bot-version">雨雀版本</label>
+            <select
+              id="bot-version"
+              ref={botVersionSelect}
+              value={selectedBot.version}
+              onChange={(event) => setBotVersion(event.target.value)}
+            >
+              {botOptions.map(({ version, name }) => (
+                <option key={version} value={version}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <div className="buttons">
+              <button type="button" onClick={() => setBotPicker(null)}>
+                取消
+              </button>
+              <button type="submit" className="primary" disabled={!enabled}>
+                确认
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       {roomOptions && room && !away && (
         <div className="modal-backdrop" onClick={() => setRoomOptions(false)}>
           <section
@@ -772,10 +848,8 @@ export function App() {
               {room.self === room.host ? '你是房主' : '房主：' + room.players[room.host]?.name}
             </p>
             <div className="room-option-list">
-              {!room.practice && <button onClick={() => void share()}>复制邀请链接</button>}
-              {playing && !room.practice && (
-                <button onClick={() => void copyRoomId(room.id)}>复制房间号</button>
-              )}
+              <button onClick={() => void share()}>复制邀请链接</button>
+              {playing && <button onClick={() => void copyRoomId(room.id)}>复制房间号</button>}
               {playing && (
                 <button
                   onClick={() => {
@@ -812,9 +886,8 @@ export function App() {
             </div>
             {room.status === 'playing' && (
               <p className="muted">
-                {room.practice
-                  ? '暂离时练习会暂停。30 分钟无人操作将自动解散房间。'
-                  : '暂离会保留座位并暂停牌局；房内每位玩家均可提前结束本将，已结算分数保留。30 分钟无人操作将自动解散房间。'}
+                暂离会保留座位并暂停牌局；房内每位玩家均可提前结束本将，已结算分数保留。30
+                分钟无人操作将自动解散房间。
               </p>
             )}
           </section>
@@ -829,11 +902,7 @@ export function App() {
             aria-labelledby="leave-title"
           >
             <h2 id="leave-title">暂离房间？</h2>
-            <p>
-              {room?.practice
-                ? '你将暂离牌桌，返回后可以继续这场练习。'
-                : '你将返回大厅，座位和牌局保留。其他玩家需要等待你回来，或提前结束本将。'}
-            </p>
+            <p>你将返回大厅，座位和牌局保留。其他玩家需要等待你回来，或提前结束本将。</p>
             <div className="buttons">
               <button onClick={() => setConfirmLeave(false)}>继续打牌</button>
               <button

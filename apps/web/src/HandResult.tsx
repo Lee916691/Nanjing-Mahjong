@@ -1,5 +1,6 @@
 import type { RoomView } from '@nanjing-mahjong/shared-types';
 import { ScoreDetails, WinningHand } from './ScoreDetails';
+import { seatName } from './room-mode';
 import { TableBroadcastDelta, TableBroadcastText } from './TableBroadcast';
 import type { TableBroadcast } from './table-broadcasts';
 
@@ -51,8 +52,10 @@ export function HandResult({
     return { seat, score: awards.find((score) => score.winningHand) ?? awards[0] };
   });
   const name = (seat: number) =>
-    room.players[seat]?.name ||
-    (duo ? `玩家 ${seat + 1}` : `${['东', '南', '西', '北'][seat]}位玩家`);
+    seatName(
+      room.players[seat],
+      duo ? `玩家 ${seat + 1}` : `${['东', '南', '西', '北'][seat]}位玩家`,
+    );
   const title = isDraw ? '流局' : (settled?.summary ?? hu.at(-1)?.summary ?? room.result);
   const discardSource = hu.find((event) => event.summary === '点炮胡')?.fromSeat;
   const centralBroadcast = broadcasts.find((cue) => cue.seat === undefined);

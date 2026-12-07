@@ -1,4 +1,5 @@
 import { MahjongTile } from './MahjongTile';
+import { seatName } from './room-mode';
 import type { PlayerGameView, PublicScoreLine, RoomRuleSetId } from '@nanjing-mahjong/shared-types';
 
 export function WinningHand({ hand }: { hand: NonNullable<PublicScoreLine['winningHand']> }) {
@@ -61,17 +62,15 @@ export function ScoreDetails({
     <article className="score-detail">
       <div className="score-detail-heading">
         <strong>
-          {calculation?.winner !== undefined
-            ? `${players[calculation.winner]?.name ?? '玩家'} · `
-            : ''}
+          {calculation?.winner !== undefined ? `${seatName(players[calculation.winner])} · ` : ''}
           {readable(score.reason)}
         </strong>
         {showHand && <span>第 {score.hand} 手</span>}
       </div>
       {score.responsibility && (
         <p className="score-factors">
-          {players[score.responsibility.trigger]?.name ?? '玩家'}触发本次结算， 由
-          {players[score.responsibility.payer]?.name ?? '玩家'}承包
+          {seatName(players[score.responsibility.trigger])}触发本次结算， 由
+          {seatName(players[score.responsibility.payer])}承包
           {ruleSetId === 'nanjing-open-duo' ? '一' : '三'}份付款。
         </p>
       )}
@@ -109,9 +108,9 @@ export function ScoreDetails({
       <ul className="score-payments">
         {score.transfers.map((transfer, i) => (
           <li key={i}>
-            <span>{players[transfer.from]?.name ?? '玩家'}</span>
+            <span>{seatName(players[transfer.from])}</span>
             <i aria-label="支付给">→</i>
-            <span>{players[transfer.to]?.name ?? '玩家'}</span>
+            <span>{seatName(players[transfer.to])}</span>
             <b>
               {transfer.amount}
               <small> 分</small>

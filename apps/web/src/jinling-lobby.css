@@ -122,10 +122,9 @@
 }
 
 .lobby-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 16px;
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(8px, 2cqw, 16px);
 }
 
 .jinling-lobby :is(.lobby-felt, .room-bar, .away-panel) button {
@@ -147,8 +146,8 @@
 }
 
 .lobby-actions button {
-  padding: 12px 21px;
-  min-width: 148px;
+  padding: 12px clamp(12px, 2cqw, 21px);
+  width: clamp(112px, 16cqw, 164px);
   font-size: 17px;
 }
 
@@ -227,6 +226,21 @@
 .jinling-lobby .seat-card.you {
   border-color: #d5b776;
   background: #345341;
+}
+
+.waiting--bot-controls .seat-card {
+  padding-block: 20px;
+}
+
+.seat-bot-control {
+  display: block;
+  min-height: 44px;
+  margin: 12px auto 0;
+}
+
+.app-viewport--touch .waiting--bot-controls :is(.seat-bot-control, .waiting-actions button) {
+  min-height: 72px;
+  min-width: 120px;
 }
 
 .jinling-lobby .seat-wind {

@@ -1,0 +1,98 @@
+import type { AiObservation } from './observation.js';
+import { countFaces, faceIndex, suitDistances } from './shanten.js';
+
+type Distance = { missing: number; improving: number };
+type Target = 'all-pungs' | 'mixed-one-suit' | 'pure-one-suit';
+const zero: Distance = { missing: 0, improving: 0 };
+const unreachable = (): Distance => ({ missing: Infinity, improving: 0 });
+
+function merge(best: Distance, missing: number, improving: number) {
+  if (missing < best.missing) return { missing, improving };
+  if (missing === best.missing) return { missing, improving: best.improving | improving };
+  return best;
+}
+
+// One slot per pair. A quad may supply two pairs under the Nanjing rules.
+function pairProfile(counts: number[], blocked: number[]) {
+  let slots = [zero];
+  for (const [i, n] of counts.entries()) {
+    const next = Array.from({ length: 8 }, unreachable);
+    for (const [k, d] of slots.entries()) {
+      for (let p = 0; p <= 2 && k + p <= 7 && 2 * p <= 4 - blocked[i]!; p++) {
+        const missing = Math.max(0, 2 * p - n);
+        next[k + p] = merge(
+          next[k + p]!,
+          d.missing + missing,
+          d.improving | (missing ? 1 << i : 0),
+        );
+      }
+    }
+    slots = next;
+  }
+  return slots;
+}
+
+const profiles = new Map<string, Distance[]>();
+export function targetRoutes(o: AiObservation) {
+  const counts = countFaces(o.hand);
+  const needed = 4 - o.melds.length;
+  const groups = o.melds.map((m) => Math.floor(faceIndex(m.tiles[0]!) / 9));
+  function profile(group: number, kind: 'ordinary' | 'pung' | 'pair') {
+    const start = 9 * group;
+    const own = counts.slice(start, start + 9);
+    const blocked = own.map((n, i) => o.knownCounts[start + i]! - n);
+    const key = [kind, needed, own.join(''), blocked.join('')].join('/');
+    let value = profiles.get(key);
+    if (!value) {
+      value =
+        kind === 'pair'
+          ? pairProfile(own, blocked)
+          : suitDistances(own, blocked, needed, kind === 'ordinary');
+      if (profiles.size >= 16000) profiles.clear();
+      profiles.set(key, value);
+    }
+    return value;
+  }
+  const targets = new Map<Target, Distance>();
+  function collect(name: Target, groupsUsed: number[], pairs = false) {
+    let slots = [zero];
+    const last = pairs ? 7 : needed * 2 + 1;
+    for (const group of groupsUsed) {
+      const part = profile(group, pairs ? 'pair' : name === 'all-pungs' ? 'pung' : 'ordinary');
+      // Mixed requires both a numbered tile and a wind somewhere in the finished hand.
+      const minimum = name === 'mixed-one-suit' && !groups.includes(group) ? 1 : 0;
+      const next = Array.from({ length: last + 1 }, unreachable);
+      for (const [a, d] of slots.entries()) {
+        if (!Number.isFinite(d.missing)) continue;
+        for (let b = minimum; a + b <= last; b++) {
+          if (!pairs && a & b & 1) continue;
+          const right = part[b]!;
+          next[a + b] = merge(
+            next[a + b]!,
+            d.missing + right.missing,
+            d.improving | (right.improving << (9 * group)),
+          );
+        }
+      }
+      slots = next;
+    }
+    const best = slots[last]!;
+    if (Number.isFinite(best.missing))
+      targets.set(name, merge(targets.get(name) ?? unreachable(), best.missing, best.improving));
+  }
+  if (needed > 0) collect('all-pungs', [0, 1, 2, 3]);
+  for (let suit = 0; suit < 3; suit++) {
+    for (const mixed of [false, true]) {
+      const allowed = mixed ? [suit, 3] : [suit];
+      if (!groups.every((g) => allowed.includes(g))) continue;
+      const name = mixed ? 'mixed-one-suit' : 'pure-one-suit';
+      collect(name, allowed);
+      if (!o.melds.length) collect(name, allowed, true);
+    }
+  }
+  return [...targets].map(([name, d]) => ({
+    name,
+    shanten: d.missing - 1,
+    improving: d.improving,
+  }));
+}

@@ -7,11 +7,11 @@ import {
   NUMBER_TILE_RANKS,
   WIND_TILE_KINDS,
 } from '../state.js';
-import type { HuPattern, OrdinaryHandTile, OrdinaryTileFace } from '../state.js';
+import type { HuEvaluation, HuPattern, OrdinaryHandTile, OrdinaryTileFace } from '../state.js';
 import type { AiObservation } from './observation.js';
 import { countFaces, createHandEvaluator, faceIndex } from './shanten.js';
 
-const faces: OrdinaryTileFace[] = [
+export const faces: OrdinaryTileFace[] = [
   ...NUMBER_TILE_SUITS.flatMap((suit) =>
     NUMBER_TILE_RANKS.map((rank) => ({ category: 'number' as const, suit, rank })),
   ),
@@ -28,11 +28,12 @@ const flowerExemptions = new Set<HuPattern>([
 ]);
 type Wait = { index: number; unknown: number; patterns: readonly HuPattern[] };
 
-function naturalWaits(
+export function naturalWaits(
   o: AiObservation,
   concealedTiles: readonly OrdinaryHandTile[],
   mask: number,
   passHu = false,
+  onWait?: (index: number, self: HuEvaluation | null, discard: HuEvaluation | false | null) => void,
 ) {
   const legalWaits: Wait[] = [],
     discardWaits: Wait[] = [],
@@ -70,6 +71,7 @@ function naturalWaits(
         source: 'discard',
         payerPlayerIndex: (o.playerIndex + 1) % 4,
       });
+    onWait?.(index, self, discard);
     if (self) legalWaits.push({ index, unknown, patterns: self.patterns });
     if (discard) discardWaits.push({ index, unknown, patterns: discard.patterns });
     if (self || discard) legalUnknown += unknown;

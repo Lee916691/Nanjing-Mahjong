@@ -21,6 +21,11 @@ export interface AiObservation {
   readonly opponentHandCount: number;
 }
 
+export interface PengObservation extends AiObservation {
+  readonly tile: OrdinaryHandTile;
+  readonly source: number;
+}
+
 export function createAiObservation(
   game: GameState,
   playerIndex = game.currentPlayerIndex,

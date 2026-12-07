@@ -79,12 +79,14 @@ export class Store {
     session?: string,
     ack?: CommandAck,
     fingerprint?: string,
+    destroy = false,
   ): void {
     this.db.exec('BEGIN IMMEDIATE');
     try {
       if (room)
         this.db.prepare("UPDATE metadata SET value='2:room-modes' WHERE key='version'").run();
-      if (room)
+      if (room && destroy) this.deleteRoom(room.id);
+      else if (room)
         this.db
           .prepare('INSERT OR REPLACE INTO rooms VALUES (?,?)')
           .run(room.id, JSON.stringify(roomForSave(room)));
@@ -101,6 +103,9 @@ export class Store {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+  deleteRoom(id: string): void {
+    this.db.prepare('DELETE FROM rooms WHERE id=?').run(id);
   }
   async backup(path: string): Promise<void> {
     mkdirSync(dirname(resolve(path)), { recursive: true });

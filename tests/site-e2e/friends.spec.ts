@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 test('the home page opens separate create and join forms', async ({ page }, info) => {
   await page.goto('/');
-  await expect(page.getByRole('button')).toHaveText(['创建房间', '加入房间', '四人练习']);
+  await expect(page.getByRole('button')).toHaveText(['创建房间', '加入房间']);
   await expect(page.locator('form')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('jinling-home.png') });
   await page.getByRole('button', { name: '创建房间', exact: true }).click();
@@ -19,17 +19,22 @@ test('the home page opens separate create and join forms', async ({ page }, info
   await page.screenshot({ path: info.outputPath('jinling-join.png') });
 });
 
-test('one browser can start and resume four-player practice', async ({ page }, info) => {
+test('one browser can fill and resume a four-player room', async ({ page }, info) => {
   await page.goto('/');
-  const practice = page.getByRole('button', { name: '四人练习', exact: true });
-  await expect(practice).toBeEnabled();
-  await practice.click();
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  await page.getByLabel('你的昵称').fill('单人房主');
+  await page.locator('form').getByRole('button', { name: '创建房间', exact: true }).click();
+  await page.getByRole('button', { name: '一键补齐人机' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '确认' }).click();
+  await expect(page.locator('.seat-card').getByText('雨雀V1.0.1', { exact: true })).toHaveCount(3);
+  await page.getByRole('button', { name: '准备好了', exact: true }).click();
   await expect(page.getByLabel('麻将桌')).toBeVisible();
   await expect(page.locator('.seat-region')).toHaveCount(4);
-  await expect(page.locator('.jinling-title h2')).toHaveText('四人练习');
-  for (const id of [1, 2, 3])
-    await expect(page.getByText(`人机 ${id}`, { exact: true })).toBeVisible();
-  await page.screenshot({ path: info.outputPath('four-player-practice.png') });
+  await expect(page.locator('.jinling-title h2')).toHaveText('四人敞开头');
+  await expect(page.locator('.player-badge').getByText('雨雀V1.0.1', { exact: true })).toHaveCount(
+    3,
+  );
+  await page.screenshot({ path: info.outputPath('solo-room-table.png') });
   const roomURL = page.url();
 
   const pass = page.locator('.action-bar button[data-kind="pass"]');
@@ -45,7 +50,7 @@ test('one browser can start and resume four-player practice', async ({ page }, i
   await expect(page).toHaveURL(roomURL);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', { name: '房间选项', exact: true }).click();
-  await expect(page.getByRole('button', { name: '复制邀请链接' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '复制邀请链接' })).toBeVisible();
 });
 
 test('four friends can join, play, refresh, pause, and reconnect', async ({

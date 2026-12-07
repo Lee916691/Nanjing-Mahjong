@@ -982,16 +982,18 @@ export function resolveReactionWindowReducer(state: GameState): GameState {
   const huResponses = nonPassResponses.filter((response) => response.type === 'hu');
 
   if (huResponses.length > 0) {
-    if (
-      state.gangPackage.status === 'active' &&
-      (window.source === 'bu-gang' ||
+    if (state.gangPackage.status === 'active') {
+      if (window.source === 'bu-gang') {
+        if (window.intent.declarerPlayerIndex !== state.gangPackage.beneficiaryPlayerIndex) {
+          return cancelStaleBuGangIntent(state, window);
+        }
+      } else if (
         !huResponses.some((response) =>
           getThreeMouthDiscardResolution(state, window, response.playerIndex),
-        ))
-    ) {
-      return window.source === 'bu-gang'
-        ? cancelStaleBuGangIntent(state, window)
-        : closeDiscardReactionWithoutClaim(state, window);
+        )
+      ) {
+        return closeDiscardReactionWithoutClaim(state, window);
+      }
     }
     return resolveHu(state, window, huResponses);
   }
@@ -1566,7 +1568,8 @@ function resolveHu(
     reactionWindow: { ...window, status: 'closed' },
     pendingScoringEvents,
     selfDrawProvenance: undefined,
-    gangPackage: specialWinnerCount > 0 ? { status: 'none' } : state.gangPackage,
+    gangPackage:
+      source === 'rob-bu-gang' || specialWinnerCount > 0 ? { status: 'none' } : state.gangPackage,
     handProgressFacts:
       specialWinnerCount === 0
         ? state.handProgressFacts
@@ -2424,7 +2427,7 @@ function hasValidActiveThreeMouthMelds(player: PlayerState, payerPlayerIndex: nu
   );
 }
 
-function advanceThreeMouthForExternalMouth(
+export function advanceThreeMouthForExternalMouth(
   state: ThreeMouthState,
   beneficiaryPlayerIndex: number,
   sourcePlayerIndex: number,
@@ -2455,7 +2458,10 @@ function advanceThreeMouthForExternalMouth(
   return replaceThreeMouthPlayerState(state, beneficiaryPlayerIndex, next);
 }
 
-function advanceThreeMouthForAnGang(state: ThreeMouthState, playerIndex: number): ThreeMouthState {
+export function advanceThreeMouthForAnGang(
+  state: ThreeMouthState,
+  playerIndex: number,
+): ThreeMouthState {
   if (!isPlayerIndexValue(playerIndex, state.length)) return state;
   const current = state[playerIndex];
   if (!current || current.status !== 'tracking') return state;
@@ -3534,7 +3540,7 @@ function isValidFlowerEntity(value: unknown): value is FlowerTile {
   );
 }
 
-function nextPlayerIndex(currentPlayerIndex: number, playerCount = 4): number {
+export function nextPlayerIndex(currentPlayerIndex: number, playerCount = 4): number {
   return (currentPlayerIndex + 1) % playerCount;
 }
 

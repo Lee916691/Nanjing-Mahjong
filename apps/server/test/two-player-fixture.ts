@@ -1,13 +1,15 @@
 import { createGame, createNanjingMahjongDeck } from '@nanjing-mahjong/game-core';
 import type { GameState, OrdinaryHandTile } from '@nanjing-mahjong/game-core';
-import { advance, apply, newRoom, start } from '../src/table.js';
+import { advance, apply, isHuman, newRoom, start } from '../src/table.js';
 import type { SavedRoom } from '../src/table.js';
 const mode = 'nanjing-open-duo' as const;
 
 export function twoPlayerRoom() {
   const value = newRoom('p0', '玩家0', mode);
   value.members[1] = { session: 'p1', name: '玩家1', ready: true, joined: 1 };
-  value.members[0]!.ready = true;
+  const host = value.members[0]!;
+  if (!isHuman(host)) throw new Error('Missing human host');
+  host.ready = true;
   start(value);
   return value;
 }

@@ -227,7 +227,14 @@ export type {
 export { explainNanjingScore } from './score-explanation.js';
 export type { ScoreBreakdown } from './score-explanation.js';
 
-export { decideBot, decideDiscardTurn, practiceStrategy } from './ai/strategy.js';
+export {
+  decideBot,
+  decideDiscardTurn,
+  decideReactionTurn,
+  practiceStrategy,
+} from './ai/strategy.js';
+export { defaultRoomBotVersion, getRoomBot, roomBotOptions } from './ai/public-strategies.js';
+export type { RoomBotPengPlan } from './ai/public-strategies.js';
 export { chooseDiscard, evaluateDiscards } from './ai/discard.js';
 export { createAiObservation } from './ai/observation.js';
 export type { AiObservation } from './ai/observation.js';

@@ -58,7 +58,7 @@ export function tableStatus(
           ? '请选出一张手牌，或选择其他合法操作'
           : '请选择当前合法操作',
       };
-    if (room.practice && room.current !== null && room.current !== room.self)
+    if (room.current !== null && room.players[room.current]?.botVersion)
       return { title: `${name(room.current)}行牌中`, hint: '' };
     return { title: '', hint: '' };
   }

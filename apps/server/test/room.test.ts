@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { createApp } from '../src/app.js';
 import { Store } from '../src/store.js';
 import type { OrdinaryHandTile } from '@nanjing-mahjong/game-core';
-import { appendTableEvents, choices } from '../src/table.js';
+import { appendTableEvents, choices, isHuman, newRoom, ROOM_IDLE_MS, start } from '../src/table.js';
 import { specialRuleRoom } from './event-fixture.js';
 
 const resources: (() => Promise<void> | void)[] = [];
@@ -81,6 +81,99 @@ async function table(url: string) {
   return { clients, roomId };
 }
 describe('authoritative room service', () => {
+  it('rejects the retired creation option and reconnects to a saved legacy match', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mahjong-legacy-'));
+    resources.unshift(() => rmSync(dir, { recursive: true, force: true }));
+    const path = join(dir, 'room.db');
+    const storage = new Store(path);
+    const session = storage.session();
+    const fixture = newRoom(session, '东家');
+    start(fixture);
+    fixture.match = { ...fixture.match!, cumulativeScores: [1120, 880, 1040, 960] };
+    const legacy = {
+      ...fixture,
+      practice: true,
+      members: fixture.members.map((member, seat) =>
+        seat === 0
+          ? member
+          : { session: `practice-bot-${seat}`, name: `人机 ${seat}`, ready: true, joined: seat },
+      ),
+    };
+    storage.db.prepare('INSERT INTO rooms VALUES (?,?)').run(fixture.id, JSON.stringify(legacy));
+    storage.close();
+
+    const app = await server(path);
+    const owner = await client(app.url, `mj_session=${session}`);
+    const visitor = await client(app.url);
+    expect(
+      (await send(visitor.socket, 'room:create', { name: '访客', practice: true })).error?.code,
+    ).toBe('BAD_REQUEST');
+    expect(
+      (await send(visitor.socket, 'room:join', { roomId: fixture.id, name: '访客' })).error?.code,
+    ).toBe('STARTED');
+    expect(visitor.state).toBeNull();
+    await wait(() => owner.state?.id === fixture.id);
+    expect(owner.state).toMatchObject({ self: 0, host: 0, status: 'playing', paused: false });
+    expect(owner.state).not.toHaveProperty('practice');
+    expect(owner.state!.players.map((player) => player?.score)).toEqual([1120, 880, 1040, 960]);
+    expect(owner.state!.players.slice(1).map((player) => player?.botVersion)).toEqual([
+      '1.0.1',
+      '1.0.1',
+      '1.0.1',
+    ]);
+    expect(app.rooms.get(fixture.id)?.match).toEqual(fixture.match);
+    expect((await send(owner.socket, 'room:end', { roomId: fixture.id })).ok).toBe(true);
+    const saved = app.store.db.prepare('SELECT body FROM rooms WHERE id=?').get(fixture.id)!;
+    expect(JSON.parse(String(saved.body))).not.toHaveProperty('practice');
+  });
+
+  it('shares mixed seats over Socket.IO, transfers the host to a human and removes the empty room', async () => {
+    const app = await server();
+    const [owner, guest, entrant] = await Promise.all([
+      client(app.url),
+      client(app.url),
+      client(app.url),
+    ]);
+    const { roomId } = await send(owner!.socket, 'room:create', { name: '房主' });
+    expect((await send(guest!.socket, 'room:join', { roomId, name: '好友' })).ok).toBe(true);
+    expect((await send(guest!.socket, 'room:fill-bots', { roomId })).error?.code).toBe('FORBIDDEN');
+    expect(
+      (await send(owner!.socket, 'room:add-bot', { roomId, seat: 2, botVersion: '1.0' })).error
+        ?.code,
+    ).toBe('BAD_REQUEST');
+    const [added, joined] = await Promise.all([
+      send(owner!.socket, 'room:add-bot', { roomId, seat: 2 }),
+      send(entrant!.socket, 'room:join', { roomId, name: '第三人' }),
+    ]);
+    expect(joined.ok).toBe(true);
+    expect(app.rooms.get(roomId!)!.members.filter(isHuman)).toHaveLength(3);
+    if (added.ok) {
+      expect(app.rooms.get(roomId!)!.members[2]).toEqual({ botVersion: '1.0.1' });
+      expect((await send(owner!.socket, 'room:remove-bot', { roomId, seat: 2 })).ok).toBe(true);
+    } else expect(added.error?.code).toBe('SEAT_UNAVAILABLE');
+    expect((await send(owner!.socket, 'room:fill-bots', { roomId })).ok).toBe(true);
+    await wait(() => guest!.state?.players.filter((player) => player?.botVersion).length === 1);
+    expect((await send(owner!.socket, 'room:fill-bots', { roomId })).error?.code).toBe('ROOM_FULL');
+    expect((await send(owner!.socket, 'room:leave', { roomId })).ok).toBe(true);
+    await wait(() => guest!.state?.host === 1);
+    expect((await send(entrant!.socket, 'room:leave', { roomId })).ok).toBe(true);
+    expect((await send(guest!.socket, 'room:leave', { roomId })).ok).toBe(true);
+    expect(app.rooms.has(roomId!)).toBe(false);
+    expect(app.store.rooms()).toHaveLength(0);
+  });
+
+  it('expires a mixed room even with its owner still connected', async () => {
+    const app = await server();
+    const owner = await client(app.url);
+    const { roomId } = await send(owner.socket, 'room:create', { name: '房主' });
+    expect((await send(owner.socket, 'room:fill-bots', { roomId })).ok).toBe(true);
+    const notification = new Promise<void>((resolve) => owner.socket.once('room:expired', resolve));
+    app.rooms.get(roomId!)!.lastActivity = Date.now() - ROOM_IDLE_MS;
+    await notification;
+    expect(app.rooms.has(roomId!)).toBe(false);
+    expect(app.store.rooms()).toHaveLength(0);
+  });
+
   it('starts a two-player room and binds new Node receipts to the selected mode', async () => {
     const app = await server();
     const players = await Promise.all([client(app.url), client(app.url), client(app.url)]);
@@ -315,7 +408,7 @@ describe('authoritative room service', () => {
     expect(app.rooms.get(roomId)!.status).toBe('ended');
     expect((await send(clients[0]!.socket, 'room:rematch', { roomId })).ok).toBe(true);
     expect(app.rooms.get(roomId)!.status).toBe('waiting');
-    expect(app.rooms.get(roomId)!.members.every((m) => m?.ready === false)).toBe(true);
+    expect(app.rooms.get(roomId)!.members.every((m) => isHuman(m) && !m.ready)).toBe(true);
     expect(app.rooms.get(roomId)!.tableEvents).toEqual([]);
     expect([
       app.rooms.get(roomId)!.nextTableEventId,
@@ -348,7 +441,7 @@ it('rolls back a command when the database transaction fails', async () => {
   expect(app.rooms.get(roomId)).toEqual(before);
   app.store.db.exec('DROP TRIGGER reject_write');
   expect((await send(c.socket, 'room:ready', { roomId, ready: true, commandId })).ok).toBe(true);
-  expect(app.rooms.get(roomId)!.members[0]!.ready).toBe(true);
+  expect(app.rooms.get(roomId)!.members[0]).toMatchObject({ ready: true });
 });
 it('a replacement connection takes control without releasing the seat', async () => {
   const app = await server();

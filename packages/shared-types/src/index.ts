@@ -21,6 +21,7 @@ export interface AvailableActions {
 export interface PlayerGameView {
   seat: number;
   name: string;
+  botVersion?: string;
   connected: boolean;
   ready: boolean;
   handCount: number;
@@ -146,7 +147,6 @@ export type TableEvent =
     });
 export interface RoomView {
   ruleSetId: RoomRuleSetId;
-  practice?: true;
   totalEffectiveDealerTurns: number;
   id: string;
   revision: number;
@@ -154,6 +154,7 @@ export interface RoomView {
   host: number;
   status: 'waiting' | 'playing' | 'completed' | 'ended';
   paused: boolean;
+  botOptions?: { version: string; name: string }[];
   players: (PlayerGameView | null)[];
   hand: number;
   effectiveTurn: number;
@@ -174,12 +175,13 @@ export interface RoomView {
 }
 export interface RoomCommand {
   ruleSetId?: RoomRuleSetId;
-  practice?: true;
   commandId: string;
   roomId?: string;
   name?: string;
   ready?: boolean;
   token?: string;
+  seat?: number;
+  botVersion?: string;
 }
 export interface CommandAck {
   commandId: string;
@@ -197,4 +199,7 @@ export type RoomEvent =
   | 'room:end'
   | 'room:rematch'
   | 'room:next-ready'
+  | 'room:add-bot'
+  | 'room:remove-bot'
+  | 'room:fill-bots'
   | 'game:action';

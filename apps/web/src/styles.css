@@ -292,6 +292,21 @@ a {
 .confirm .buttons {
   justify-content: flex-end;
 }
+.bot-version-picker label,
+.bot-version-picker select {
+  display: block;
+}
+.bot-version-picker select {
+  width: 100%;
+  min-height: 44px;
+  margin: 8px 0 20px;
+  padding: 8px 12px;
+  color: #203b35;
+  background: #f8f2df;
+  border: 1px solid #aa8c56;
+  border-radius: 8px;
+  font: inherit;
+}
 footer {
   display: flex;
   justify-content: space-between;

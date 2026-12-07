@@ -55,6 +55,11 @@ test('approved public racks and drawn tile backs match their seats', async ({ pa
         );
       })
       .toBe(true);
+    await rack.locator('.meld-slot:not(.meld-extra) > .tile').evaluateAll(async (tiles) => {
+      await Promise.allSettled(
+        tiles.flatMap((tile) => tile.getAnimations().map((a) => a.finished)),
+      );
+    });
     const before = await layout();
     const flower = page.locator(`[data-owner="${fixture.owner}"] .flower-tiles .tile`);
     expect(

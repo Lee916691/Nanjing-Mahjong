@@ -3,11 +3,14 @@ import { createGame, createNanjingMahjongDeck } from '@nanjing-mahjong/game-core
 import type { TileId, OrdinaryHandTile, FlowerTile } from '@nanjing-mahjong/game-core';
 import {
   newRoom,
-  newPracticeRoom,
+  manageRoomBots,
+  isHuman,
+  restoreRoomRules,
+  startWhenReady,
   start,
   apply,
   advance,
-  tickPractice,
+  tickBots,
   confirmNextHand,
   nextHand,
   choices,
@@ -15,11 +18,21 @@ import {
 } from '../src/table.js';
 const deck = createNanjingMahjongDeck();
 const tile = (id: TileId) => deck.find((t) => t.id === id) as OrdinaryHandTile;
+function soloRoom() {
+  const online = new Set(['human']);
+  const room = newRoom('human', '房主');
+  expect(manageRoomBots(room, 'room:fill-bots', { commandId: 'fill' }, 0, online)).toBeUndefined();
+  const host = room.members[0]!;
+  if (!isHuman(host)) throw new Error('missing human host');
+  host.ready = true;
+  expect(startWhenReady(room, online)).toBe(true);
+  return room;
+}
 describe('complete match progression', () => {
   it.each([false, true])(
     'uses visible live waits, with a legal fallback on evaluation failure (%s)',
     (broken) => {
-      const room = newPracticeRoom('human', '练习玩家');
+      const room = soloRoom();
       const game = createGame({ dealerIndex: 1 });
       game.phase = 'playing';
       game.turnStage = 'waiting-for-discard';
@@ -57,7 +70,7 @@ describe('complete match progression', () => {
     },
   );
   it('publishes one bot discard per 900 ms and waits while the owner is away', () => {
-    const room = newPracticeRoom('human', '练习玩家');
+    let room = soloRoom();
     room.match = {
       ...room.match!,
       currentHand: {
@@ -79,27 +92,30 @@ describe('complete match progression', () => {
         (count, player) => count + player.discardPile.length,
         0,
       );
-    expect(tickPractice(room, online, 1000)).toBe(true);
+    expect(tickBots(room, online, 1000)).toBe(true);
     expect(room.practiceTurnAt).toBe(1900);
-    expect(tickPractice(room, online, 1899)).toBe(false);
-    expect(tickPractice(room, new Set(), 1900)).toBe(false);
+    room = restoreRoomRules(JSON.parse(JSON.stringify({ ...room, practice: true })));
+    expect(room).not.toHaveProperty('practice');
+    expect(room.practiceTurnAt).toBe(1900);
+    expect(tickBots(room, online, 1899)).toBe(false);
+    expect(tickBots(room, new Set(), 1900)).toBe(false);
     expect(discards()).toBe(0);
-    expect(tickPractice(room, online, 1900)).toBe(true);
+    expect(tickBots(room, online, 1900)).toBe(true);
     expect(discards()).toBe(1);
     expect(room.practiceTurnAt).toBe(2800);
-    expect(tickPractice(room, online, 2799)).toBe(false);
-    expect(tickPractice(room, online, 2800)).toBe(true);
+    expect(tickBots(room, online, 2799)).toBe(false);
+    expect(tickBots(room, online, 2800)).toBe(true);
     expect(discards()).toBe(2);
   });
 
-  it('finishes a full practice match with only the human making external decisions', () => {
-    const room = newPracticeRoom('human', '练习玩家');
+  it('finishes a full four-seat room match with only the human making external decisions', () => {
+    const room = soloRoom();
     const online = new Set(['human']);
     const secret = 'test-secret';
     const reviews = new Set<number>();
     for (let step = 0; step < 8000 && room.status === 'playing'; step++) {
       if (room.practiceTurnAt !== undefined) {
-        tickPractice(room, online, room.practiceTurnAt);
+        tickBots(room, online, room.practiceTurnAt);
         continue;
       }
       const state = view(room, 'human', online, secret);
@@ -112,7 +128,7 @@ describe('complete match progression', () => {
       }
       const offered = choices(room, 0, secret);
       const choice = offered.find((item) => item.view.kind === 'hu') ?? offered[0];
-      expect(choice, `practice hand ${state.hand}, ${state.phase}`).toBeDefined();
+      expect(choice, `solo hand ${state.hand}, ${state.phase}`).toBeDefined();
       if (choice!.action.type === 'SUBMIT_REACTION') {
         room.reactions['0'] = choice!.action.responseType;
       } else {

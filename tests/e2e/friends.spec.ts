@@ -61,7 +61,8 @@ test('four friends can join, play, refresh, pause, and reconnect', async ({
     await expect(host.getByRole('alert')).toContainText('牌局已暂停', { timeout: 50000 });
     await contexts[3]!.setOffline(false);
     await expect(host.getByRole('alert')).toHaveCount(0, { timeout: 15000 });
-    await host.getByRole('button', { name: '提前结束', exact: true }).click();
+    await host.getByRole('button', { name: '房间选项', exact: true }).last().click();
+    await host.getByRole('button', { name: '提前结束本将', exact: true }).click();
     await host.getByRole('button', { name: '确认结束', exact: true }).click();
     for (const page of pages)
       await expect(page.getByRole('heading', { name: '本将已提前结束' })).toBeVisible();

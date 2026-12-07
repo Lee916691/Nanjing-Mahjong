@@ -190,12 +190,12 @@ test('four-sided table stays readable with full rivers, melds, flowers and a dra
     await handTile.click();
     await expect(handTile).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: '出牌', exact: true })).toBeEnabled();
-    await page.getByRole('button', { name: '牌面说明', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: '牌面说明' })).toContainText(
-      '中、发、白均作花牌',
-    );
+    await page.getByRole('button', { name: '规则说明', exact: true }).click();
+    const rules = page.getByRole('dialog', { name: '规则说明', exact: true });
+    await rules.getByText('牌面速查', { exact: true }).click();
+    await expect(rules.getByText('中、发、白均作花牌', { exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('tile-catalog.png'), fullPage: true });
-    await page.getByRole('button', { name: '关闭牌面说明' }).click();
+    await rules.getByRole('button', { name: '关闭规则说明' }).click();
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.screenshot({ path: testInfo.outputPath('table-midgame-1920.png'), fullPage: true });
     await page.getByRole('button', { name: '全屏', exact: true }).click();
@@ -287,10 +287,11 @@ test('four-sided table stays readable with full rivers, melds, flowers and a dra
     await page.screenshot({ path: testInfo.outputPath('table-settlement.png'), fullPage: true });
     await page.getByRole('button', { name: '查看牌桌', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '本局结算', exact: true })).toHaveCount(0);
-    await page.locator('.score-log summary').click();
+    await page.getByRole('button', { name: '房间选项', exact: true }).last().click();
+    await page.getByRole('button', { name: '查看结算明细', exact: true }).click();
     await expect(page.locator('.score-log code')).toHaveText('(10+10+6+2)×2=56');
     await page.locator('.score-log summary').click();
-    // Switch to the player with two exposed melds to verify their ownership and proximity.
+    // Switch to the player with two exposed melds to verify their ownership and placement.
     room.match = {
       ...room.match!,
       currentHandStatus: 'playing',
@@ -314,12 +315,14 @@ test('four-sided table stays readable with full rivers, melds, flowers and a dra
     });
     sockets.push(replacement);
     await expect(page.getByRole('dialog', { name: '本局结算', exact: true })).toHaveCount(0);
-    await expect(page.locator('.self-open')).toHaveAttribute('data-owner', '1');
-    await expect(page.locator('.self-open .meld')).toHaveCount(2);
-    const ownOpen = await page.locator('.self-open').boundingBox();
+    const ownOpen = page.locator('.seat-region--0 .self-open');
+    await expect(ownOpen).toHaveAttribute('data-owner', '1');
+    await expect(ownOpen.locator('.meld')).toHaveCount(2);
+    for (const tile of await ownOpen.locator('.meld .tile').all())
+      await expect(tile).toBeInViewport({ ratio: 0.99 });
+    const ownOpenBox = await ownOpen.boundingBox();
     const ownHand = await page.locator('.hand').boundingBox();
-    expect(ownHand!.y - (ownOpen!.y + ownOpen!.height)).toBeGreaterThanOrEqual(0);
-    expect(ownHand!.y - (ownOpen!.y + ownOpen!.height)).toBeLessThan(30);
+    expect(ownOpenBox!.y + ownOpenBox!.height).toBeLessThanOrEqual(ownHand!.y);
     await page.screenshot({ path: testInfo.outputPath('owned-melds-1920.png'), fullPage: true });
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.screenshot({ path: testInfo.outputPath('owned-melds-1366.png'), fullPage: true });

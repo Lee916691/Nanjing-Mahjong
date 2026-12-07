@@ -41,7 +41,12 @@ function consider(best: Distance, missing: number, improving: number) {
 
 // A sequence starting here consumes one tile at each of the next two ranks.
 // The two carry values make the remaining suffix independent of earlier choices.
-function suitDistances(counts: readonly number[], fixed: readonly number[], maxMelds: number) {
+export function suitDistances(
+  counts: readonly number[],
+  fixed: readonly number[],
+  maxMelds: number,
+  sequencesAllowed = true,
+) {
   const memo = new Map<number, Distance>();
   function visit(
     rank: number,
@@ -57,7 +62,7 @@ function suitDistances(counts: readonly number[], fixed: readonly number[], maxM
     if (cached) return cached;
     const best = { ...impossible };
     const capacity = 4 - fixed[rank]! - due;
-    const canStartSequence = counts.length === 9 && rank <= 6;
+    const canStartSequence = sequencesAllowed && counts.length === 9 && rank <= 6;
     for (let head = 0; head <= pair; head++) {
       for (let pung = 0; pung <= Math.min(1, melds); pung++) {
         const same = 2 * head + 3 * pung;
@@ -146,6 +151,12 @@ export function createHandEvaluator(melds: readonly Meld[], reuseProfiles = true
     const improving =
       (standard === shanten ? standardTarget.improving : 0) |
       (sevenPairs === shanten ? oddFaces : 0);
-    return { standard, sevenPairs, shanten, improving };
+    return {
+      standard,
+      standardImproving: standardTarget.improving,
+      sevenPairs,
+      shanten,
+      improving,
+    };
   };
 }

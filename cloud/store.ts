@@ -1,14 +1,21 @@
 import { randomBytes } from 'node:crypto';
 import type { CommandAck } from '@nanjing-mahjong/shared-types';
-import { restoreRoomRules, roomForSave } from '../apps/server/src/table.js';
+import { isHuman, restoreRoomRules, roomForSave, ROOM_IDLE_MS } from '../apps/server/src/table.js';
 import type { SavedRoom } from '../apps/server/src/table.js';
+import { measure, metric } from '../apps/server/src/staging-metrics.js';
 export const LEASE_MS = 6000;
-export const IDLE_MS = 30 * 60 * 1000;
+export const IDLE_MS = ROOM_IDLE_MS;
 export interface CloudRoom extends SavedRoom {
   cloudFormat: 1;
-  lastActivity?: number;
   secret: string;
   clockAt: number | null;
+}
+// Atomically recheck leases because disconnect does not bump the room version.
+const liveSeats =
+  'AND (SELECT COUNT(*) FROM cloud_sessions WHERE room_id=cloud_rooms.id AND peer IS NOT NULL AND last_seen>=? AND token IN (SELECT value FROM json_each(?)))=?';
+function liveSeatArgs(room: SavedRoom): [number, string, number] {
+  const sessions = room.members.filter(isHuman).map((member) => member.session);
+  return [Date.now() - LEASE_MS, JSON.stringify(sessions), sessions.length];
 }
 export interface Session {
   token: string;
@@ -30,11 +37,17 @@ export interface RequestContext {
   receipt: { body: string; fingerprint: string } | null;
 }
 export class CloudStore {
-  constructor(readonly db: Pick<D1Database, 'prepare' | 'batch'>) {}
+  constructor(
+    readonly db: Pick<D1Database, 'prepare' | 'batch'>,
+    readonly allowAdvanced = true,
+  ) {}
+  private batch(operation: string, statements: D1PreparedStatement[]) {
+    return measure('d1', operation, () => this.db.batch(statements));
+  }
   /** Two small statements for the hot path; expiry cleanup stays on the slow path. */
   async poll(token: string, peer: string): Promise<RequestContext> {
     const now = Date.now();
-    const results = await this.db.batch([
+    const results = await this.batch('poll', [
       this.db
         .prepare(
           `SELECT s.*, r.body AS room_body, r.version AS room_version,
@@ -43,7 +56,9 @@ export class CloudStore {
         )
         .bind(now - LEASE_MS, token),
       this.db
-        .prepare('UPDATE cloud_sessions SET last_seen=? WHERE token=? AND peer=? AND last_seen<?')
+        .prepare(
+          'UPDATE cloud_sessions SET last_seen=? WHERE token=? AND peer=? AND last_seen>0 AND last_seen<?',
+        )
         .bind(now, token, peer, now - 1000),
     ]);
     const row = results[0]!.results[0] as unknown as
@@ -56,7 +71,7 @@ export class CloudStore {
     if (session.room_id && (!room || !room.lastActivity || room.lastActivity <= now - IDLE_MS))
       return this.context(token, peer);
     const present = new Set<string>(JSON.parse(online));
-    if (session.peer === peer) present.add(token);
+    if (session.peer === peer && session.last_seen > 0) present.add(token);
     return {
       session,
       loaded: room
@@ -74,7 +89,7 @@ export class CloudStore {
     commandId?: string,
   ): Promise<RequestContext> {
     const now = Date.now();
-    const results = await this.db.batch([
+    const results = await this.batch('context', [
       // An inactive room expires even if its browsers continue to send heartbeats.
       this.db
         .prepare(
@@ -86,7 +101,7 @@ export class CloudStore {
       ),
       this.db.prepare('SELECT * FROM cloud_sessions WHERE token=?').bind(token),
       this.db
-        .prepare('UPDATE cloud_sessions SET last_seen=? WHERE token=? AND peer=?')
+        .prepare('UPDATE cloud_sessions SET last_seen=? WHERE token=? AND peer=? AND last_seen>0')
         .bind(now, token, peer),
       this.db
         .prepare(
@@ -139,7 +154,7 @@ export class CloudStore {
   }
   async heartbeat(session: string, peer: string): Promise<boolean> {
     const result = await this.db
-      .prepare('UPDATE cloud_sessions SET last_seen=? WHERE token=? AND peer=?')
+      .prepare('UPDATE cloud_sessions SET last_seen=? WHERE token=? AND peer=? AND last_seen>0')
       .bind(Date.now(), session, peer)
       .run();
     return result.meta.changes === 1;
@@ -170,6 +185,27 @@ export class CloudStore {
     if (room) restoreRoomRules(room);
     return { record, room };
   }
+  async botContext(id: string) {
+    const now = Date.now();
+    const statement = this.db
+      .prepare(
+        `SELECT r.*,
+        (SELECT json_group_array(token) FROM cloud_sessions WHERE room_id=r.id AND peer IS NOT NULL AND last_seen>=?) AS online
+        FROM cloud_rooms r WHERE r.id=? AND json_extract(r.body,'$.lastActivity')>?`,
+      )
+      .bind(now - LEASE_MS, id, now - IDLE_MS);
+    const record = await measure('d1', 'bot-context', () =>
+      statement.first<RoomRecord & { online: string }>(),
+    );
+    if (!record) return null;
+    const room = JSON.parse(record.body) as CloudRoom;
+    if (room.cloudFormat !== 1) throw new Error('存档版本不兼容');
+    return {
+      room: restoreRoomRules(room),
+      record,
+      online: new Set<string>(JSON.parse(record.online)),
+    };
+  }
   async receipt(
     session: string,
     id: string,
@@ -187,8 +223,22 @@ export class CloudStore {
     nextRoom: string | null;
     ack: CommandAck;
     fingerprint: string;
+    requireOnline?: boolean;
+    destroy?: boolean;
+    disconnect?: boolean;
   }): Promise<boolean> {
-    const { room, version, session, peer, nextRoom, ack, fingerprint } = args,
+    const {
+        room,
+        version,
+        session,
+        peer,
+        nextRoom,
+        ack,
+        fingerprint,
+        requireOnline,
+        destroy,
+        disconnect,
+      } = args,
       op = randomBytes(16).toString('hex');
     room.lastActivity = Date.now();
     const access =
@@ -212,26 +262,28 @@ export class CloudStore {
             )
         : this.db
             .prepare(
-              `UPDATE cloud_rooms SET body=?,version=version+1,operation=? WHERE id=? AND version=? AND ${access} AND ${noReceipt}`,
+              `UPDATE cloud_rooms SET body=?,version=version+1,operation=? WHERE id=? AND version=? AND json_extract(body,'$.secret')=? AND ${access} AND ${noReceipt} ${requireOnline ? liveSeats : ''}`,
             )
             .bind(
-              JSON.stringify(roomForSave(room)),
+              JSON.stringify(destroy ? room : roomForSave(room)),
               op,
               room.id,
               version,
+              room.secret,
               session,
               peer,
               room.id,
               session,
               ack.commandId,
+              ...(requireOnline ? liveSeatArgs(room) : []),
             );
-    const results = await this.db.batch([
+    const results = await this.batch('command-commit', [
       write,
       this.db
         .prepare(
-          'UPDATE cloud_sessions SET room_id=? WHERE token=? AND peer=? AND EXISTS(SELECT 1 FROM cloud_rooms WHERE id=? AND operation=?)',
+          'UPDATE cloud_sessions SET room_id=?,last_seen=CASE WHEN ? THEN 0 ELSE last_seen END WHERE token=? AND peer=? AND EXISTS(SELECT 1 FROM cloud_rooms WHERE id=? AND operation=?)',
         )
-        .bind(nextRoom, session, peer, room.id, op),
+        .bind(nextRoom, disconnect ? 1 : 0, session, peer, room.id, op),
       this.db
         .prepare(
           'INSERT INTO cloud_commands(session,id,fingerprint,body,room_id,created) SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM cloud_rooms WHERE id=? AND operation=?)',
@@ -246,16 +298,30 @@ export class CloudStore {
           room.id,
           op,
         ),
+      ...(destroy
+        ? [this.db.prepare('DELETE FROM cloud_rooms WHERE id=? AND operation=?').bind(room.id, op)]
+        : []),
     ]);
-    return results[0]!.meta.changes === 1;
+    const committed = results[0]!.meta.changes === 1;
+    if (!committed) metric('commit-conflict', { operation: 'command-commit' });
+    return committed;
   }
-  async saveClock(room: CloudRoom, version: number): Promise<boolean> {
-    const result = await this.db
+  async saveClock(room: CloudRoom, version: number, requireOnline = false): Promise<boolean> {
+    const statement = this.db
       .prepare(
-        'UPDATE cloud_rooms SET body=?,version=version+1,operation=? WHERE id=? AND version=?',
+        `UPDATE cloud_rooms SET body=?,version=version+1,operation=? WHERE id=? AND version=? AND json_extract(body,'$.secret')=? ${requireOnline ? liveSeats : ''}`,
       )
-      .bind(JSON.stringify(roomForSave(room)), randomBytes(16).toString('hex'), room.id, version)
-      .run();
-    return result.meta.changes === 1;
+      .bind(
+        JSON.stringify(roomForSave(room)),
+        randomBytes(16).toString('hex'),
+        room.id,
+        version,
+        room.secret,
+        ...(requireOnline ? liveSeatArgs(room) : []),
+      );
+    const result = await measure('d1', 'clock-save', () => statement.run());
+    const committed = result.meta.changes === 1;
+    if (!committed) metric('commit-conflict', { operation: 'clock-save' });
+    return committed;
   }
 }

@@ -48,6 +48,22 @@ const twoMeldWait = [
   'wind-east-1',
 ] satisfies TileId[];
 
+const robWait = [
+  'wan-5-1',
+  'wan-6-1',
+  'tiao-1-1',
+  'tiao-2-1',
+  'tiao-3-1',
+  'tiao-4-1',
+  'tiao-5-1',
+  'tiao-6-1',
+  'tong-1-1',
+  'tong-2-1',
+  'tong-3-1',
+  'wind-east-1',
+  'wind-east-2',
+] satisfies TileId[];
+
 function tile(id: TileId): MahjongTile {
   const value = deck.find((candidate) => candidate.id === id);
   if (!value) throw new Error(`Missing tile ${id}`);
@@ -418,6 +434,87 @@ describe('gang package remaining public integration chains', () => {
   });
 });
 
+describe('robbing a later BuGang during a real MingGang package', () => {
+  it.each(['hu', 'pass'] as const)('resolves the legally offered %s response', (responseType) => {
+    const peng = {
+      id: 'meld-8',
+      type: 'peng' as const,
+      tiles: ['wan-7-1', 'wan-7-2', 'wan-7-3'].map((id) => ordinary(id as TileId)),
+      claimedTileId: 'wan-7-3' as const,
+      fromPlayerIndex: 2,
+    };
+    let match = realMingGangPackage(
+      [...twoMeldWait.slice(0, 6), 'wind-north-1', 'wan-9-2', 'wan-9-3', 'wan-9-4'],
+      [ordinary('tong-9-1'), ordinary('wan-7-4')],
+      robWait,
+      [peng],
+    );
+    const activePackage = match.currentHand.gangPackage;
+    expect(activePackage).toMatchObject({
+      status: 'active',
+      payerPlayerIndex: 0,
+      beneficiaryPlayerIndex: 1,
+    });
+    expect(match.cumulativeScores).toEqual([980, 1020, 1000, 1000]);
+    match = act(match, { type: 'DECLARE_BU_GANG', playerIndex: 1, meldId: peng.id });
+    expect(match.currentHand.reactionWindow).toMatchObject({ status: 'open', source: 'bu-gang' });
+    expect(match.currentHand.reactionWindow?.availableReactions).toContainEqual(
+      expect.objectContaining({ playerIndex: 3, responseTypes: expect.arrayContaining(['hu']) }),
+    );
+    for (const responder of match.currentHand.reactionWindow!.responderOrder) {
+      match = act(match, {
+        type: 'SUBMIT_REACTION',
+        playerIndex: responder.playerIndex,
+        responseType: responder.playerIndex === 3 ? responseType : 'pass',
+      });
+    }
+    const resolution = { type: 'RESOLVE_REACTION_WINDOW' } as const;
+    const before = match.currentHand;
+    const resolved = act(match, resolution);
+    const hand = resolved.currentHand;
+    expect(hand.reactionWindow?.status).toBe('closed');
+    expect(resolved.cumulativeScores.reduce((total, score) => total + score, 0)).toBe(4000);
+    if (responseType === 'pass') {
+      expect(hand.phase).toBe('playing');
+      expect(hand.gangPackage).toEqual(activePackage);
+      expect(hand.players[1]?.melds.find((meld) => meld.id === peng.id)?.type).toBe('bu-gang');
+      expect(hand.selfDrawProvenance).toMatchObject({ source: 'bu-gang-tail', tileId: 'tong-9-1' });
+      expect(hand.wall).toEqual([]);
+      expect(resolved.cumulativeScores).toEqual([960, 1040, 1000, 1000]);
+      return;
+    }
+
+    expect(hand.phase).toBe('ended');
+    expect(hand.result).toMatchObject({
+      type: 'win',
+      source: 'rob-bu-gang',
+      payerPlayerIndex: 1,
+      winners: [{ playerIndex: 3 }],
+    });
+    expect(hand.gangPackage).toEqual({ status: 'none' });
+    expect(hand.players[1]?.melds).toEqual(before.players[1]?.melds);
+    expect(hand.players[1]?.hand.map((tile) => tile.id)).not.toContain('wan-7-4');
+    expect(hand.players[1]?.buGangDrawProvenance).toEqual([]);
+    expect(hand.wall).toEqual(before.wall);
+    expect(hand.handProgressFacts).toEqual(before.handProgressFacts);
+    const events = applyAction(before, resolution).pendingScoringEvents;
+    const plainRob = applyAction({ ...before, gangPackage: { status: 'none' } }, resolution);
+    expect(events).toEqual(plainRob.pendingScoringEvents);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      type: 'hu-resolved',
+      source: 'rob-bu-gang',
+      transfers: [{ fromPlayerIndex: 1, toPlayerIndex: 3, amount: expect.any(Number) }],
+    });
+    const amount = events[0]!.transfers[0]!.amount;
+    expect(amount).toBeGreaterThan(0);
+    expect(resolved.cumulativeScores).toEqual([980, 1020 - amount, 1000, 1000 + amount]);
+    expect(getAvailableBuGangs(hand, 1)).toEqual([]);
+    expect(act(resolved, resolution)).toBe(resolved);
+    expect(completeCurrentHand(resolved).dealerIndex).toBe(resolved.dealerIndex);
+  });
+});
+
 describe('active package incompatible Hu recovery', () => {
   it('closes an otherwise legal discard-Hu window without result, event, or partial mutation', () => {
     const { activePackage, openHu } = packageThenClear();
@@ -447,7 +544,7 @@ describe('active package incompatible Hu recovery', () => {
     expect(act(resolved, { type: 'RESOLVE_REACTION_WINDOW' })).toBe(resolved);
   });
 
-  it('cancels an otherwise legal rob-BuGang window without upgrading, scoring, or tail draw', () => {
+  it('cancels a rob-BuGang window with a mismatched package beneficiary', () => {
     const base = createGame();
     const peng = {
       id: 'meld-1',
@@ -463,21 +560,6 @@ describe('active package incompatible Hu recovery', () => {
       claimedTileId: 'tiao-9-4' as const,
       fromPlayerIndex: 2,
     };
-    const robWait = [
-      'wan-5-1',
-      'wan-6-1',
-      'tiao-1-1',
-      'tiao-2-1',
-      'tiao-3-1',
-      'tiao-4-1',
-      'tiao-5-1',
-      'tiao-6-1',
-      'tong-1-1',
-      'tong-2-1',
-      'tong-3-1',
-      'wind-east-1',
-      'wind-east-2',
-    ] satisfies TileId[];
     let match = matchWithHand({
       ...base,
       nextMeldSequence: 3,

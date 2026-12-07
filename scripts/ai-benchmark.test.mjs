@@ -6,13 +6,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { assignment, simulate, strategies } from './ai-simulation.mjs';
-import { summarize } from './ai-benchmark.mjs';
-import { practiceStrategy } from '@nanjing-mahjong/game-core';
+import { allSeatAssignments, summarize, attackBatchSize } from './ai-benchmark.mjs';
+import { practiceStrategy, getRoomBot } from '@nanjing-mahjong/game-core';
 
 test('the production strategy and headless seats use the same policy; seat cycle is balanced', () => {
   assert.equal(strategies.get('AI_V1_0_1'), practiceStrategy);
+  assert.equal(strategies.get('AI_V1_1').version, '1.1');
+  assert.equal(getRoomBot('1.1'), undefined);
+  assert.equal(strategies.get('AI_V1_1').choose, practiceStrategy.choose);
   for (let i = 0; i < 8; i++)
     assert.equal(assignment('candidate', 'old', i, true).indexOf('candidate'), i % 4);
+});
+test('V1.4 A/B/C are distinct offline arms, never restored as room bots', () => {
+  for (const arm of ['A', 'B', 'C']) {
+    const p = strategies.get('AI_V1_4_' + arm);
+    assert.equal(p.version, '1.4-dev-' + arm);
+    assert.equal(getRoomBot(p.version), undefined);
+  }
+  assert.equal(getRoomBot('1.4'), undefined);
 });
 test('complete seeded matches reproduce hand counts, decisions and score metrics', () => {
   const options = { seed: 777, seats: assignment('AI_V1_0_1', 'LegacyAI', 2, true) };
@@ -96,4 +107,224 @@ test('resume preserves completed seat assignments after a partial journal write'
     [0, 1],
   );
   assert.equal(JSON.parse(readFileSync(out)).matches, 2);
+});
+
+test('evaluation instrumentation preserves a seeded match and reconciles accepted pengs', () => {
+  const options = { seed: 776, seats: assignment('AI_V1_1', 'AI_V1_0_1', 0, true) };
+  const original = simulate(options);
+  const observed = simulate({ ...options, evaluation: true });
+  assert.equal(original.error, undefined);
+  assert.equal(observed.error, undefined);
+  assert.equal(observed.steps, original.steps);
+  assert.equal(observed.hands, original.hands);
+  assert.deepEqual(
+    original.stats.map((s) => s.net),
+    observed.stats.map((s) => s.net),
+  );
+  assert.deepEqual(
+    original.stats.map((s) => s.netSquares),
+    observed.stats.map((s) => s.netSquares),
+  );
+  const details = observed.stats[0].pengDetails;
+  assert(details['total:accepted'] > 0);
+  assert.equal(
+    details['total:requested'],
+    details['total:accepted'] + (details['total:overridden'] ?? 0),
+  );
+  assert.equal(
+    details['plan:matched'],
+    details['total:accepted'] - (details['mechanism:three-pure-settled'] ?? 0),
+  );
+  assert.equal(observed.wallSeeds.length, observed.hands);
+});
+
+test('evaluation hands target honors the minimum complete seed count in parallel', () => {
+  const out = join(mkdtempSync(join(tmpdir(), 'mahjong-ai-eval-')), 'summary.json');
+  const result = spawnSync(
+    process.execPath,
+    [
+      'scripts/ai-benchmark.mjs',
+      '--hands',
+      '1',
+      '--min-seeds',
+      '2',
+      '--evaluation',
+      '--jobs',
+      '4',
+      '--rotate-seats',
+      '--seed',
+      '800',
+      '--candidate',
+      'LegacyAI',
+      '--baseline',
+      'AI_V1_0_1',
+      '--out',
+      out,
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const summary = JSON.parse(readFileSync(out));
+  assert.equal(summary.matches, 8);
+  assert.equal(summary.seeds, 2);
+  assert.deepEqual(summary.seedRange, [800, 801]);
+  assert.equal(summary.netTotal, 0);
+  const rows = readFileSync(out + '.jsonl', 'utf8')
+    .trim()
+    .split('\n')
+    .map(JSON.parse);
+  for (const window of [rows.slice(0, 4), rows.slice(4)]) {
+    assert.deepEqual(
+      window.map((r) => r.seats.indexOf('LegacyAI')),
+      [0, 1, 2, 3],
+    );
+    assert(
+      window.every(
+        (r) => r.dealerIndex === window[0].dealerIndex && r.wallSeeds[0] === window[0].wallSeeds[0],
+      ),
+    );
+  }
+});
+
+test('an internal V1.2 seat submits the concrete action it selected through a seeded match', () => {
+  assert.equal(strategies.get('AI_V1_2').version, '1.2');
+  assert.equal(strategies.get('AI_V1_2').peng, strategies.get('AI_V1_1').peng);
+  assert.equal(getRoomBot('1.2'), undefined);
+  const trace = [];
+  const result = simulate({
+    seed: 12345,
+    seats: ['AI_V1_2', 'AI_V1_1', 'AI_V1_0_1', 'AI_V1_0_1'],
+    debug: true,
+    onTrace: (e) => trace.push(e),
+  });
+  assert.equal(result.error, undefined);
+  assert(result.hands >= 16);
+  assert.equal(result.fallbackEvents.length, 0);
+  assert.equal(
+    result.stats.reduce((sum, s) => sum + s.net, 0),
+    0,
+  );
+  const choices = trace.filter(
+    (e) => e.seat === 0 && e.analysis?.strategy === 'AI_V1_2' && e.analysis.kong,
+  );
+  assert(choices.some((e) => e.action.type === 'DECLARE_AN_GANG'));
+  for (const { analysis, action } of choices) {
+    if (action.type === 'SUBMIT_REACTION') assert.equal(analysis.chosen, action.responseType);
+    else assert.deepEqual(analysis.chosen, action);
+  }
+  assert.equal(
+    choices.filter((e) => e.action.type === 'DECLARE_AN_GANG').length,
+    result.stats[0].anGang,
+  );
+});
+
+test('mixed evaluation enumerates 12 unique seat configurations and all relative offsets', () => {
+  const configs = allSeatAssignments(['AI_V1_2', 'AI_V1_1', 'AI_V1_0_1', 'AI_V1_0_1']);
+  assert.equal(new Set(configs.map((r) => r.join(','))).size, 12);
+  for (let i = 0; i < 4; i++) {
+    assert.deepEqual(
+      configs
+        .filter((r) => r.indexOf('AI_V1_2') === i)
+        .map((r) => (r.indexOf('AI_V1_1') - i + 4) % 4)
+        .sort(),
+      [1, 2, 3],
+    );
+  }
+});
+
+test('kong and paired observers do not change play and reconcile the same-hand ledger', () => {
+  const seats = ['AI_V1_2', 'AI_V1_1', 'AI_V1_0_1', 'AI_V1_0_1'];
+  const input = { seed: 3141592600, seats, evaluation: true };
+  const observed = simulate({ ...input, kongMetrics: true, paired: seats.slice(0, 2) });
+  const plain = simulate(input);
+  assert.equal(observed.error, undefined);
+  assert.equal(plain.error, undefined);
+  assert.equal(observed.steps, plain.steps);
+  assert.equal(observed.hands, plain.hands);
+  assert.deepEqual(
+    observed.stats.map((s) => s.netSquares),
+    plain.stats.map((s) => s.netSquares),
+  );
+  assert.deepEqual(
+    observed.stats.map((s) => s.net),
+    plain.stats.map((s) => s.net),
+  );
+  assert.equal(observed.pairedHands.length, observed.hands);
+  const pair = summarize([observed]).paired.all;
+  assert.equal(pair.delta, (plain.stats[0].net - plain.stats[1].net) / plain.hands);
+  assert.equal(pair.ci, null);
+  const keys = ['ming', 'an', 'bu'];
+  for (const s of observed.stats)
+    for (const [i, key] of keys.entries())
+      assert.equal(s.kongDetails[`${key}/applied`] ?? 0, [s.mingGang, s.anGang, s.buGang][i]);
+});
+
+for (const [seed, seats] of [
+  [13131, ['AI_V1_3_1', 'AI_V1_3', 'AI_V1_2', 'AI_V1_3_1']],
+  [13031, ['AI_V1_3', 'AI_V1_2', 'AI_V1_0_1', 'AI_V1_0_1']],
+  [13032, ['AI_V1_0_1', 'AI_V1_3', 'AI_V1_0_1', 'AI_V1_3']],
+]) {
+  const policy = seats.includes('AI_V1_3_1') ? 'AI_V1_3_1' : 'AI_V1_3';
+  test(`${policy} internal mixed seats complete seed ${seed} with exact discard entities`, (t) => {
+    const version = policy.slice(4).replaceAll('_', '.');
+    assert.equal(strategies.get(policy).version, version);
+    assert.equal(getRoomBot(version)?.name, version === '1.3.1' ? '雨雀V1.3.1' : undefined);
+    let defended = 0,
+      changed = 0,
+      plans = 0;
+    const result = simulate({
+      seed,
+      seats,
+      evaluation: true,
+      debug: true,
+      onTrace: ({ seat, analysis, action }) => {
+        if (seats[seat] !== policy || action.type !== 'DISCARD_TILE') return;
+        assert.equal(action.tileId, analysis.chosen);
+        if (analysis.risk) {
+          defended++;
+          if (analysis.baseline !== action.tileId) changed++;
+        }
+        if (analysis.matchesPlan) plans++;
+      },
+    });
+    assert.equal(result.error, undefined);
+    assert.equal(result.fallbackEvents.length, 0);
+    assert(result.hands >= 16);
+    assert.equal(
+      result.stats.reduce((n, s) => n + s.net, 0),
+      0,
+    );
+    assert(defended > 0);
+    assert(plans > 0);
+    t.diagnostic(JSON.stringify({ seed, hands: result.hands, defended, changed, plans }));
+  });
+}
+
+test('four generations cover every seat and defense logging preserves each settled hand', () => {
+  const seats = ['AI_V1_3', 'AI_V1_2', 'AI_V1_1', 'AI_V1_0_1'];
+  const layouts = allSeatAssignments(seats);
+  assert.equal(new Set(layouts.map(String)).size, 24);
+  for (const v of seats)
+    for (let i = 0; i < 4; i++) assert.equal(layouts.filter((s) => s[i] === v).length, 6);
+  const input = { seed: 13031, seats, evaluation: true, paired: seats };
+  const a = simulate(input),
+    b = simulate({ ...input, defenseMetrics: true });
+  assert.equal(b.error, undefined);
+  assert.equal(b.steps, a.steps);
+  assert.deepEqual(b.pairedHands, a.pairedHands);
+  assert.deepEqual(b.wallSeeds, a.wallSeeds);
+  assert(b.changes.length);
+  for (const c of b.changes) assert.deepEqual(c.net, b.pairedHands[c.hand]);
+});
+
+test('held-out waves cannot run a block beyond the first crossing', () => {
+  for (const [remaining, jobs, count] of [
+    [1, 16, 4],
+    [2048, 16, 4],
+    [2049, 16, 8],
+    [15000, 8, 8],
+    [0, 8, 0],
+  ])
+    assert.equal(attackBatchSize(remaining, jobs), count);
+  for (const completed of [1, 2, 3]) assert.equal(attackBatchSize(-5, 8, completed), 4 - completed);
 });

@@ -8,6 +8,13 @@ type Listeners = {
   'room:expired': () => void;
   'room:state': (state: RoomView) => void;
 };
+export interface RoomSocket {
+  on(event: 'room:state', listener: Listeners['room:state']): unknown;
+  on(event: Exclude<keyof Listeners, 'room:state'>, listener: () => void): unknown;
+  connect(): unknown;
+  disconnect(): unknown;
+  timeout(ms: number): ReturnType<CloudSocket['timeout']>;
+}
 interface Reply {
   state?: RoomView | null;
   ack?: CommandAck;

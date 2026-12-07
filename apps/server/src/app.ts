@@ -10,8 +10,17 @@ import { Store, ReceiptConflictError } from './store.js';
 import { createHash } from 'node:crypto';
 import {
   newRoom,
-  newPracticeRoom,
-  start,
+  botRoomEvents,
+  botTurnDue,
+  endRoom,
+  hasRoomBots,
+  isBotRoomEvent,
+  isHuman,
+  leaveRoomSeat,
+  manageRoomBots,
+  rematch,
+  ROOM_IDLE_MS,
+  validBotFields,
   startWhenReady,
   paused,
   choices,
@@ -20,7 +29,7 @@ import {
   nextHand,
   view,
   confirmNextHand,
-  tickPractice,
+  tickBots,
 } from './table.js';
 import type { SavedRoom } from './table.js';
 
@@ -33,6 +42,7 @@ const events: RoomEvent[] = [
   'room:end',
   'room:rematch',
   'room:next-ready',
+  ...botRoomEvents,
   'game:action',
 ];
 function cookie(header?: string): string | undefined {
@@ -60,14 +70,19 @@ function parse(value: unknown, event: RoomEvent): RoomCommand {
   if (
     Object.keys(v).some(
       (k) =>
-        !['commandId', 'roomId', 'name', 'ready', 'token', 'ruleSetId', 'practice'].includes(k),
+        ![
+          'commandId',
+          'roomId',
+          'name',
+          'ready',
+          'token',
+          'ruleSetId',
+          'seat',
+          'botVersion',
+        ].includes(k),
     ) ||
+    !validBotFields(v, event) ||
     (Object.hasOwn(v, 'ruleSetId') && (event !== 'room:create' || !isRuleSetId(v.ruleSetId))) ||
-    (Object.hasOwn(v, 'practice') &&
-      (event !== 'room:create' ||
-        v.practice !== true ||
-        v.roomId !== undefined ||
-        (v.ruleSetId !== undefined && v.ruleSetId !== 'nanjing-open'))) ||
     typeof v.commandId !== 'string' ||
     !/^[\w-]{8,80}$/.test(v.commandId) ||
     (v.roomId !== undefined &&
@@ -86,6 +101,7 @@ export function createApp(options: {
   tickMs?: number;
   publicOrigin?: string;
 }) {
+  const allowAdvanced = process.env.YUQUE_V131_NEW_BOTS !== 'off';
   const store = new Store(options.dbPath);
   const rooms = new Map(store.rooms().map((room) => [room.id, room]));
   const app = express();
@@ -123,13 +139,15 @@ export function createApp(options: {
       `mj_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${options.publicOrigin?.startsWith('https:') ? '; Secure' : ''}`,
     );
     const room = [...rooms.values()].find((r) => r.members.some((m) => m?.session === token));
-    res.json({ roomId: room?.id ?? null });
+    res.json({ roomId: room?.id ?? null, transport: 'socket.io' });
   });
   const online = () => new Set(sockets.keys());
   const send = (room: SavedRoom, only?: readonly string[]) => {
     for (const m of room.members)
-      if (m && (!only || only.includes(m.session)))
-        sockets.get(m.session)?.emit('room:state', view(room, m.session, online(), secret));
+      if (isHuman(m) && (!only || only.includes(m.session)))
+        sockets
+          .get(m.session)
+          ?.emit('room:state', view(room, m.session, online(), secret, allowAdvanced));
   };
   io.use((socket, next) => {
     const token = cookie(socket.request.headers.cookie);
@@ -195,14 +213,13 @@ export function createApp(options: {
           }
           let room: SavedRoom;
           let privateOnly = false;
+          let destroy = false;
           let privateRecipients: string[] = [session];
           if (event === 'room:create') {
             if ([...rooms.values()].some((r) => r.members.some((m) => m?.session === session)))
               fail('ALREADY_SEATED', '请先离开当前房间');
             if (!cmd.name) fail('NAME_REQUIRED', '请填写昵称');
-            room = cmd.practice
-              ? newPracticeRoom(session, cmd.name.trim())
-              : newRoom(session, cmd.name.trim(), cmd.ruleSetId);
+            room = newRoom(session, cmd.name.trim(), cmd.ruleSetId);
             if (cmd.roomId) {
               if (!/^[0-9]{6,12}$/.test(cmd.roomId))
                 fail('ROOM_CODE_INVALID', '自定义房间号须为 6～12 位数字');
@@ -216,7 +233,6 @@ export function createApp(options: {
             let seat = room.members.findIndex((m) => m?.session === session);
             if (event === 'room:join') {
               if (seat < 0) {
-                if (room.practice) fail('ROOM_NOT_FOUND', '房间不存在');
                 if (
                   [...rooms.values()].some(
                     (r) => r.id !== room.id && r.members.some((m) => m?.session === session),
@@ -236,21 +252,18 @@ export function createApp(options: {
               }
             } else {
               if (seat < 0) fail('FORBIDDEN', '你不在此房间');
-              const member = room.members[seat]!;
+              const member = room.members[seat] ?? null;
+              if (!isHuman(member)) fail('FORBIDDEN', '你不在此房间');
               if (event === 'room:leave') {
                 if (room.status === 'playing') {
-                  socket.disconnect(true);
                   ackFn({ commandId, ok: true, roomId: room.id });
+                  socket.disconnect();
                   return;
                 }
-                room.members[seat] = null;
-                if (seat === room.host && !room.practice) {
-                  const remaining = room.members
-                    .map((m, i) => ({ m, i }))
-                    .filter((x) => x.m)
-                    .sort((a, b) => a.m!.joined - b.m!.joined);
-                  room.host = remaining[0]?.i ?? 0;
-                }
+                destroy = leaveRoomSeat(room, seat);
+              } else if (isBotRoomEvent(event)) {
+                const invalid = manageRoomBots(room, event, cmd, seat, online(), allowAdvanced);
+                if (invalid) fail(invalid.code, invalid.message);
               } else if (event === 'room:ready') {
                 if (room.status !== 'waiting' || typeof cmd.ready !== 'boolean')
                   fail('INVALID_STATE', '当前不能准备');
@@ -264,25 +277,11 @@ export function createApp(options: {
                 confirmNextHand(room, seat, cmd.token, online(), secret);
               } else if (event === 'room:end') {
                 if (room.status !== 'playing') fail('FORBIDDEN', '只能结束进行中的牌局');
-                room.status = 'ended';
-                room.remainingMs = null;
-                room.nextHandReady = [];
-                room.epoch++;
+                endRoom(room);
               } else if (event === 'room:rematch') {
                 if (seat !== room.host || !['ended', 'completed'].includes(room.status))
                   fail('FORBIDDEN', '当前不能再来一将');
-                room.status = 'waiting';
-                room.match = undefined;
-                room.reactions = {};
-                room.scores = [];
-                room.tableEvents = [];
-                room.nextHandReady = [];
-                room.epoch++;
-                if (room.practice) start(room);
-                else
-                  room.members.forEach((m) => {
-                    if (m) m.ready = false;
-                  });
+                rematch(room);
               } else if (event === 'game:action') {
                 if (paused(room, online())) fail('PAUSED', '有玩家掉线，等待重连');
                 const choice = choices(room, seat, secret).find((c) => c.view.token === cmd.token);
@@ -303,8 +302,8 @@ export function createApp(options: {
                   ) {
                     privateOnly = true;
                     const next = room.match.currentHand.pendingAction.playerIndex;
-                    const member = next === null ? null : room.members[next];
-                    privateRecipients = member ? [session, member.session] : [session];
+                    const member = next === null ? null : (room.members[next] ?? null);
+                    privateRecipients = isHuman(member) ? [session, member.session] : [session];
                   }
                 }
               }
@@ -312,8 +311,18 @@ export function createApp(options: {
             if (!privateOnly) room.revision++;
           }
           const ack: CommandAck = { commandId, ok: true, roomId: room.id, revision: room.revision };
-          store.commit(room, session, ack, fingerprint);
-          rooms.set(room.id, room);
+          if (hasRoomBots(room)) room.lastActivity = Date.now();
+          else delete room.lastActivity;
+          store.commit(room, session, ack, fingerprint, destroy);
+          if (
+            room.remainingMs === null ||
+            room.match?.currentHandIndex !== rooms.get(room.id)?.match?.currentHandIndex
+          )
+            runningSince.delete(room.id);
+          if (destroy) {
+            rooms.delete(room.id);
+            runningSince.delete(room.id);
+          } else rooms.set(room.id, room);
           ackFn(ack);
           send(room, privateOnly ? privateRecipients : undefined);
           if (event === 'room:leave') socket.emit('room:left');
@@ -352,20 +361,34 @@ export function createApp(options: {
     const now = Date.now();
     const present = online();
     for (const original of rooms.values()) {
-      if (original.practice && original.remainingMs === null && original.status === 'playing') {
-        if (original.practiceTurnAt !== undefined && now < original.practiceTurnAt) continue;
+      if (original.lastActivity !== undefined && now - original.lastActivity >= ROOM_IDLE_MS) {
+        try {
+          store.deleteRoom(original.id);
+          rooms.delete(original.id);
+          runningSince.delete(original.id);
+          for (const member of original.members)
+            if (isHuman(member)) {
+              sockets.get(member.session)?.emit('room:left');
+              sockets.get(member.session)?.emit('room:expired');
+            }
+        } catch (error) {
+          console.error('Room expiration failed:', error);
+        }
+        continue;
+      }
+      const due = botTurnDue(original);
+      if (due !== undefined) {
+        runningSince.delete(original.id);
+        if (now < due || paused(original, present)) continue;
         const room = structuredClone(original);
         try {
-          if (tickPractice(room, present, now)) {
+          if (tickBots(room, present, now)) {
             store.commit(room);
             rooms.set(room.id, room);
             send(room);
           }
         } catch (error) {
-          console.error(
-            'Practice advance failed:',
-            error instanceof Error ? error.message : 'unknown',
-          );
+          console.error('Bot advance failed:', error instanceof Error ? error.message : 'unknown');
         }
         continue;
       }

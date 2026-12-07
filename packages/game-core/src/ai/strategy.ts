@@ -2,14 +2,21 @@ import type { GameAction, ReactionResponseType } from '../actions.js';
 import type { GameState, OrdinaryHandTile } from '../state.js';
 import { getAvailableSelfDrawHu, getDiscardCandidates } from '../reducer.js';
 import { createAiObservation } from './observation.js';
-import type { AiObservation } from './observation.js';
+import type { AiObservation, PengObservation } from './observation.js';
 import { chooseDiscard, evaluateDiscards } from './discard.js';
+
+interface PengChoice {
+  chosen: 'peng' | 'pass';
+  plannedDiscard?: OrdinaryHandTile['id'];
+  reason: string;
+}
 
 export interface DiscardStrategy {
   name: string;
   version: string;
   choose: (observation: AiObservation, random: () => number) => OrdinaryHandTile['id'];
   analyze?: typeof evaluateDiscards;
+  peng?: (observation: PengObservation) => PengChoice;
 }
 
 export const practiceStrategy: DiscardStrategy = {
@@ -20,24 +27,74 @@ export const practiceStrategy: DiscardStrategy = {
 };
 
 export type BotOptions =
-  | { type: 'reaction'; playerIndex: number; responses: readonly ReactionResponseType[] }
+  | {
+      type: 'reaction';
+      playerIndex: number;
+      responses: readonly ReactionResponseType[];
+      observation?: PengObservation;
+    }
   | { type: 'di-hu'; playerIndex: number }
   | { type: 'self-draw'; playerIndex: number }
   | { type: 'discard'; observation: AiObservation };
+
+interface BotDecision {
+  action: Extract<
+    GameAction,
+    { type: 'SUBMIT_REACTION' | 'SUBMIT_DI_HU_DECISION' | 'DECLARE_SELF_DRAW_HU' | 'DISCARD_TILE' }
+  >;
+  plan?: PengPlan;
+  analysis?:
+    | PengChoice
+    | {
+        strategy: string;
+        hardFlowers: number;
+        meldCount: number;
+        candidates: ReturnType<typeof evaluateDiscards>;
+        chosen: OrdinaryHandTile['id'];
+        reason: string;
+      }
+    | {
+        strategy: string;
+        chosen: OrdinaryHandTile['id'];
+        reason: string;
+        claimedTileId: OrdinaryHandTile['id'];
+        plannedDiscard: OrdinaryHandTile['id'];
+        matchesPlan: true;
+      };
+}
 
 export function decideBot(
   strategy: DiscardStrategy,
   options: BotOptions,
   random: () => number = Math.random,
   debug = false,
-) {
+): BotDecision {
   let action: GameAction;
   let analysis;
   if (options.type === 'reaction') {
-    const responseType = (['hu', 'ming-gang', 'peng', 'pass'] as const).find((t) =>
+    let responseType = (['hu', 'ming-gang', 'peng', 'pass'] as const).find((t) =>
       options.responses.includes(t),
     );
     if (!responseType) throw new Error('No legal reaction');
+    if (responseType === 'peng' && options.responses.includes('pass') && strategy.peng) {
+      if (!options.observation) throw Error('Missing peng observation');
+      const decision = strategy.peng(options.observation);
+      responseType = decision.chosen;
+      const plan = decision.plannedDiscard && {
+        playerIndex: options.playerIndex,
+        claimedTileId: options.observation.tile.id,
+        tileId: decision.plannedDiscard,
+      };
+      return {
+        action: {
+          type: 'SUBMIT_REACTION',
+          playerIndex: options.playerIndex,
+          responseType,
+        } as const,
+        plan,
+        analysis: debug ? decision : undefined,
+      };
+    }
     action = { type: 'SUBMIT_REACTION', playerIndex: options.playerIndex, responseType };
   } else if (options.type === 'di-hu')
     action = { type: 'SUBMIT_DI_HU_DECISION', playerIndex: options.playerIndex, decision: 'pass' };
@@ -79,13 +136,54 @@ export function decideBot(
   return { action, analysis };
 }
 
+export function decideReactionTurn(
+  game: GameState,
+  strategy: DiscardStrategy,
+  playerIndex: number,
+  random = Math.random,
+  debug = false,
+) {
+  const window = game.reactionWindow;
+  const responses = window?.availableReactions.find(
+    (r) => r.playerIndex === playerIndex,
+  )?.responseTypes;
+  if (!window || !responses) throw Error('Missing legal reactions');
+  const observation =
+    strategy.peng &&
+    responses.includes('peng') &&
+    responses.includes('pass') &&
+    !responses.includes('hu') &&
+    !responses.includes('ming-gang') &&
+    window.source === 'discard' &&
+    window.discardedTile.category !== 'flower'
+      ? {
+          ...createAiObservation(game, playerIndex),
+          tile: window.discardedTile,
+          source: window.fromPlayerIndex,
+        }
+      : undefined;
+  return decideBot(
+    strategy,
+    { type: 'reaction', playerIndex, responses, observation },
+    random,
+    debug,
+  );
+}
+
+interface PengPlan {
+  playerIndex: number;
+  claimedTileId: OrdinaryHandTile['id'];
+  tileId: OrdinaryHandTile['id'];
+}
+
 // Authoritative adapter. The policy receives only its own legal option or observation.
 export function decideDiscardTurn(
   game: GameState,
   strategy = practiceStrategy,
   random = Math.random,
   debug = false,
-) {
+  plan?: PengPlan,
+): BotDecision & { fallback: string | undefined } {
   const playerIndex = game.currentPlayerIndex;
   if (getAvailableSelfDrawHu(game, playerIndex))
     return {
@@ -93,6 +191,32 @@ export function decideDiscardTurn(
       fallback: undefined,
     };
   try {
+    const latest = game.players[playerIndex]?.melds.at(-1);
+    if (
+      plan &&
+      strategy.peng &&
+      !game.selfDrawProvenance &&
+      playerIndex === plan.playerIndex &&
+      latest?.type === 'peng' &&
+      latest.claimedTileId === plan.claimedTileId
+    ) {
+      if (!getDiscardCandidates(game).some((t) => t.id === plan.tileId))
+        throw Error('Planned peng discard is illegal');
+      return {
+        action: { type: 'DISCARD_TILE', tileId: plan.tileId } as const,
+        analysis: debug
+          ? {
+              strategy: strategy.name,
+              chosen: plan.tileId,
+              reason: '执行碰后计划弃牌',
+              claimedTileId: plan.claimedTileId,
+              plannedDiscard: plan.tileId,
+              matchesPlan: true,
+            }
+          : undefined,
+        fallback: undefined,
+      };
+    }
     return {
       ...decideBot(
         strategy,

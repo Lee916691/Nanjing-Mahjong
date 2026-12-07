@@ -30,6 +30,8 @@ describe('table state wording', () => {
     expect(tableStatus(room, true, false).title).toBe('轮到你出牌');
     room.current = 1;
     expect(tableStatus(room, true, false)).toEqual({ title: '', hint: '' });
+    Object.assign(room.players[1]!, { name: '人机 V1.0.1', botVersion: '1.0.1' });
+    expect(tableStatus(room, true, false)).toEqual({ title: '人机 V1.0.1行牌中', hint: '' });
     room.phase = 'waiting-for-draw';
     expect(tableStatus(room, true, false)).toEqual({ title: '', hint: '' });
     room.phase = 'unknown';

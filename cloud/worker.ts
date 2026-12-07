@@ -1,8 +1,14 @@
 import { createHash } from 'node:crypto';
+import { metric, stagingMetrics } from '../apps/server/src/staging-metrics.js';
 import { CloudStore, LEASE_MS } from './store.js';
 import type { Session, CloudRoom, RequestContext } from './store.js';
 import { createRoom, events, execute, fail, parseCommand, PublicError, tick } from './commands.js';
+import { BOT_RECOVERY_MS, scheduleBots } from './bots.js';
+import type { ScheduleBots } from './bots.js';
 import {
+  botTurnDue,
+  hasRoomBots,
+  paused,
   startWhenReady,
   TableEventArchiveError,
   RoomModeArchiveError,
@@ -14,6 +20,7 @@ export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
   SITE_ORIGIN?: string;
+  YUQUE_V131_NEW_BOTS?: string;
 }
 const headers = {
   'Cache-Control': 'no-store',
@@ -100,6 +107,7 @@ async function snapshot(
   session: Session,
   waking = false,
   context?: RequestContext,
+  schedule?: ScheduleBots,
 ): Promise<RoomView | null> {
   if (!session.room_id) return null;
   for (let i = 0; i < 8; i++) {
@@ -110,17 +118,19 @@ async function snapshot(
     if (!room.members.some((m) => m?.session === session.token)) return null;
     const now = Date.now(),
       online = initial ? initial.online : await store.online(room.id, now);
+    const wasPaused = paused(room, online);
     const started = startWhenReady(room, online);
     if (started) {
       room.revision++;
       room.clockAt = null;
     }
-    if (
-      (started || tick(room, online, now, waking)) &&
-      !(await store.saveClock(room, record.version))
-    )
-      continue;
-    return view(room, session.token, online, room.secret);
+    const due = botTurnDue(room);
+    const allowBot = !schedule || due === undefined || now >= due + BOT_RECOVERY_MS;
+    if (started || tick(room, online, now, waking, allowBot)) {
+      if (!(await store.saveClock(room, record.version, !wasPaused && hasRoomBots(room)))) continue;
+      schedule?.(room, online);
+    } else if (waking) schedule?.(room, online);
+    return view(room, session.token, online, room.secret, store.allowAdvanced);
   }
   return fail('BUSY', '牌局正在同步，请稍后重试', 503);
 }
@@ -131,6 +141,7 @@ async function command(
   event: RoomEvent,
   raw: unknown,
   initial: RequestContext,
+  schedule?: ScheduleBots,
 ) {
   const cmd = parseCommand(raw, event);
   const fingerprint = createHash('sha256')
@@ -149,7 +160,8 @@ async function command(
       const latest = current;
       return {
         ack: JSON.parse(previous.body) as CommandAck,
-        state: latest ? await snapshot(store, latest) : null,
+        state: latest ? await snapshot(store, latest, false, undefined, schedule) : null,
+        left: event === 'room:leave' && latest?.room_id !== cmd.roomId,
       };
     }
 
@@ -157,14 +169,16 @@ async function command(
       version: number | null,
       nextRoom: string | null,
       disconnect = false,
-      left = false;
+      left = false,
+      destroy = false,
+      requireOnline = false;
     if (event === 'room:create') {
       if (current!.room_id) fail('ALREADY_SEATED', '请先离开当前房间');
       if (!cmd.name) fail('NAME_REQUIRED', '请填写昵称');
       if (cmd.roomId && !/^[0-9]{6,12}$/.test(cmd.roomId))
         fail('ROOM_CODE_INVALID', '自定义房间号须为 6～12 位数字');
       if (cmd.roomId && context.loaded) fail('ROOM_CODE_TAKEN', '这个房间号已被使用，请换一个');
-      room = createRoom(session.token, cmd.name!.trim(), cmd.ruleSetId, cmd.practice);
+      room = createRoom(session.token, cmd.name!.trim(), cmd.ruleSetId);
       if (cmd.roomId) room.id = cmd.roomId;
       version = null;
       nextRoom = room.id;
@@ -177,9 +191,16 @@ async function command(
       room = loaded!.room;
       version = loaded!.record.version;
       const online = context.online;
-      const outcome = execute(room, event, cmd, session.token, online);
+      const beforeStatus = room.status;
+      const outcome = execute(room, event, cmd, session.token, online, store.allowAdvanced);
       left = outcome.left;
       disconnect = outcome.disconnect;
+      destroy = outcome.destroy === true;
+      requireOnline =
+        hasRoomBots(room) &&
+        (event === 'game:action' ||
+          event === 'room:next-ready' ||
+          (beforeStatus === 'waiting' && room.status === 'playing'));
       nextRoom = left ? null : room.id;
     }
     const ack: CommandAck = {
@@ -197,9 +218,12 @@ async function command(
         nextRoom,
         ack,
         fingerprint,
+        destroy,
+        requireOnline,
+        disconnect,
       })
     ) {
-      if (disconnect) await store.disconnect(session.token, connection);
+      if (!left && !disconnect) schedule?.(room, context.online);
       return {
         ack,
         state: left
@@ -209,6 +233,7 @@ async function command(
               session.token,
               new Set([...context.online, ...(!disconnect ? [session.token] : [])]),
               room.secret,
+              store.allowAdvanced,
             ),
         left,
         disconnect,
@@ -222,6 +247,7 @@ function streamState(
   session: Session,
   connection: string,
   initial: RoomView | null,
+  schedule?: ScheduleBots,
 ): Response {
   const encoder = new TextEncoder();
   let canceled = false,
@@ -273,6 +299,7 @@ function streamState(
           context.session,
           Date.now() - context.session.last_seen > LEASE_MS,
           context,
+          schedule,
         );
         if (canceled) return;
         totalMs += Date.now() - queriedAt;
@@ -308,13 +335,21 @@ function streamState(
     },
   });
 }
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+const worker = {
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx?: Pick<ExecutionContext, 'waitUntil'>,
+  ): Promise<Response> {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/') && url.pathname !== '/health')
       return env.ASSETS.fetch(request);
     try {
-      const store = new CloudStore(env.DB.withSession('first-primary'));
+      const store = new CloudStore(
+        env.DB.withSession('first-primary'),
+        env.YUQUE_V131_NEW_BOTS !== 'off',
+      );
+      const schedule = ctx && scheduleBots(store, ctx);
       if (url.pathname === '/health') {
         await store.db.prepare('SELECT 1').first();
         return json({ status: 'ok', storage: 'd1' });
@@ -340,7 +375,7 @@ export default {
         const session = await authenticated(store, request);
         await store.connect(session.token, connection);
         const context = await store.context(session.token, connection);
-        return json({ state: await snapshot(store, context.session!, true, context) });
+        return json({ state: await snapshot(store, context.session!, true, context, schedule) });
       }
       if (url.pathname === '/api/disconnect') {
         const session = await authenticated(store, request, connection);
@@ -371,10 +406,11 @@ export default {
           store,
           session,
           connection,
-          await snapshot(store, session, waking, context),
+          await snapshot(store, session, waking, context, schedule),
+          schedule,
         );
       if (url.pathname === '/api/poll')
-        return json({ state: await snapshot(store, session, waking, context) });
+        return json({ state: await snapshot(store, session, waking, context, schedule) });
       if (url.pathname === '/api/command') {
         if (typeof value.event !== 'string' || !events.includes(value.event))
           fail('BAD_REQUEST', '未知操作');
@@ -387,6 +423,7 @@ export default {
               value.event as RoomEvent,
               value.command,
               context,
+              schedule,
             ),
           );
         } catch (error) {
@@ -417,8 +454,37 @@ export default {
       }
       if (error instanceof PublicError)
         return json({ error: { code: error.code, message: error.message } }, error.status);
-      console.error('Cloud request failed', error instanceof Error ? error.message : 'unknown');
+      console.error(
+        'Cloud request failed',
+        !stagingMetrics && error instanceof Error ? error.message : 'unknown',
+      );
       return json({ error: { code: 'UNAVAILABLE', message: '服务暂时不可用，请稍后重试' } }, 503);
     }
+  },
+};
+
+const measuredRoutes = new Set([
+  '/health',
+  '/api/session',
+  '/api/connect',
+  '/api/disconnect',
+  '/api/command',
+  '/api/poll',
+  '/api/stream',
+]);
+export default {
+  fetch(request: Request, env: Env, ctx?: Pick<ExecutionContext, 'waitUntil'>) {
+    if (!stagingMetrics) return worker.fetch(request, env, ctx);
+    const path = new URL(request.url).pathname;
+    if (!measuredRoutes.has(path)) return worker.fetch(request, env, ctx);
+    const started = performance.now();
+    return worker.fetch(request, env, ctx).then((response) => {
+      metric('request', {
+        operation: path,
+        status: response.status,
+        responseWallMs: performance.now() - started,
+      });
+      return response;
+    });
   },
 };

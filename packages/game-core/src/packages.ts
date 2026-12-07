@@ -56,7 +56,10 @@ export function updateRacks(before: GameState, after: GameState, action: GameAct
   }
   return Object.keys(racks).length ? { ...after, globalRacks: racks } : after;
 }
-const inRack = (tile: OrdinaryHandTile, rack: GlobalRack): boolean =>
+export const inRack = (
+  tile: OrdinaryTileFace,
+  rack: { active: boolean; tile: OrdinaryTileFace },
+): boolean =>
   rack.active &&
   ((tile.category === 'wind' && rack.tile.category === 'wind') ||
     (tile.category === 'number' &&

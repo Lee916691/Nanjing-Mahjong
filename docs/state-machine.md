@@ -19,19 +19,21 @@ Every accepted command is processed synchronously per server process, saved in a
 
 Premature termination preserves settled scores and is explicitly labelled ended. Rematch clears readiness, scores and old action epochs before another start.
 
-## Four-seat practice
+### 四人好友房人机推进
 
-A practice room has one authenticated owner and three reserved server-controlled seats. Creation starts the regular four-player rules in the same saved command. Bot identities are internal, are marked online for progression and never enter the authenticated session store. Only the owner can attach to the room. Losing the owner connection pauses the same way as in a friend room, and refresh restores the saved hand. Completed or ended practice rooms can be left or restarted with the same seat layout.
+单人练习和混合对局共用四人房的权威推进循环。每个新出现的人机出牌机会保存独立的约 900 毫秒截止时间，届时执行该座位绑定策略的合法动作。雨雀V1.0.1 响应按胡、明杠、碰、过选择并放弃地胡。雨雀V1.3.1 采用内部评估的碰杠、防守、弃牌和地胡入口；规则引擎统一收集和裁决。只有实际获碰、对应席位和实体匹配的弃牌计划才保留到弃牌。普通响应及发牌继续走已有公开事件、音效、转账和局面发布路径。暂停时停止自动推进，重连恢复后继续处理有效截止时间；结算、提前结束、新手及再来一将清除上一机会。单手结算预确认所有人机，保留真人确认与在线倒计时。
 
-The authoritative `advance` loop handles bot decisions after the deal and after every human command. A bot skips the opening Di Hu prompt, chooses Hu, then ming-gang, peng or pass when offered a reaction, and takes a legal self-draw win or selects a discard using the V1.0.1 evaluation shared with the headless benchmark. All actions go through the regular game-core reducer and the shared event and scoring path. The loop has a bounded guard and stops when the owner must act or a hand or match has finished. The server preconfirms the three bot seats in hand review. The owner can confirm immediately, and the existing online review timer is the fallback. Friend rooms keep their original progression and readiness behavior.
+在整将模拟和定向牌例中检查合法动作、人机响应与真人竞争、等待阶段、连续动作、结算与守恒、断线恢复和陈旧任务。策略仍只接收 `AiObservation` 或自己的合法选项，发给真人的安全视图只含公开信息及本人私有数据。
 
-Cloud writes and Node storage keep decisions and receipts atomic. An invalid option or seat layout is rejected. Existing room archives still load without the optional practice field, and practice requires no database migration. Verify recovery, idempotent commands, private hands and authorization, time limits, review, and all 16 effective dealer turns.
+#### 旧练习存档
 
-In practice, a bot's draw or claim is published before its discard or self-draw win. The server saves a 900 ms deadline for each new bot turn and publishes one turn at a time through the existing authoritative polling or timer path. Bot reactions are immediate, and human decisions always interrupt automatic progression. A disconnected room takes no actions. On reconnect an overdue bot may finish its current turn, with a fresh 900 ms for the next bot. Existing deadlines are honored and require no migration. Friend games keep their timing. Tests check the state immediately before and at the deadline, the spacing of successive bots, and complete practice progression using an advanced test clock.
+SQLite 与 D1 读取时先按原格式校验 `practice: true`、房主、席位与版本，再保留真人所在东位并在内存中转换为普通四人房。已保存的 `botVersion` 原样保留。没有版本的 `practice-bot-1` 至 `practice-bot-3` 占位符沿用第一阶段固定的 V1.0.1 恢复语义，与移除入口前的实际恢复行为一致。更早的版本曾使用 LegacyAI，但旧档未记录策略来源，无法仅凭占位符辨别，继续使用既有解释。历史策略仍可通过本地评估运行。
+
+转换保持房间号、规则、会话、座位、累计分、当前手、响应、已确认座位和已提交的人机截止时间 `practiceTurnAt`。继续使用原有安全视图和会话校验，正在进行的房间拒绝新会话入座。已有会话重连后接续时钟和行动。经现有事务保存时写普通房格式。无需数据库迁移，无归属真人的旧终态档保留历史标记，不会因此在读取时删除。
 
 ### 四人练习弃牌 AI V1.0
 
-以下为可重放的 V1.0 基准。当前练习采用 V1.0.1，结构听牌时先按合法未知实体排序。新策略、命令和评估协议见[算法复审与评估](ai-benchmark.md)。
+以下为可重放的 V1.0 基准。四人房默认雨雀V1.0.1，结构听牌时先按合法未知实体排序。版本选择、内部策略和评估协议见[算法复审与评估](ai-benchmark.md)。
 
 原先按邻牌与同牌张数打分，无法比较整手牌的完成距离。服务端从核心取得当前可弃实体（报地胡后仅限本次摸入实体），在自摸检查后调用 `game-core/src/ai`。策略只接收本人手牌、副露、花和本人的地胡声明，公开副露、可见普通牌计数、墙长及公开数量。对手手牌只取长度，牌墙只取长度。异常时使用核心允许的第一张实体；实际弃牌继续由 reducer 验证。观察和评估均属临时数据，沿用现有 UI、存档、联机、计分和练习节奏。
 

@@ -7,6 +7,7 @@ import type {
   RoomView,
 } from '@nanjing-mahjong/shared-types';
 import { MahjongTile } from './MahjongTile';
+import { BotAvatar } from './BotAvatar';
 import { HandResult } from './HandResult';
 import { tableStatus } from './table-status';
 import { TableNotification } from './TableNotification';
@@ -228,10 +229,16 @@ function PlayerBadge({
         <span className="win-mark">胡</span>
       ) : (
         <div className="player-avatar" aria-hidden="true">
-          <svg viewBox="0 0 64 64">
-            <use href={`${jinlingArt}#av${player.seat}`} />
-          </svg>
-          <i className={player.connected ? 'presence online' : 'presence'} />
+          {player.botVersion ? (
+            <BotAvatar />
+          ) : (
+            <>
+              <svg viewBox="0 0 64 64">
+                <use href={`${jinlingArt}#av${player.seat}`} />
+              </svg>
+              <i className={player.connected ? 'presence online' : 'presence'} />
+            </>
+          )}
         </div>
       )}
       <div className="player-identity">
@@ -249,7 +256,9 @@ function PlayerBadge({
           </span>
           {dealer && <em>庄</em>}
           {player.diHu && <em>地胡</em>}
-          <span>{!player.connected ? '离线' : active ? '行动中' : '在线'}</span>
+          {(!player.botVersion || active) && (
+            <span>{!player.connected ? '离线' : active ? '行动中' : '在线'}</span>
+          )}
           <span>{player.handCount}张</span>
         </div>
         <b>

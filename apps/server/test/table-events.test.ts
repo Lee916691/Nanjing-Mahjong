@@ -98,11 +98,10 @@ describe('table event archive', () => {
     expect([archived.nextTableEventId, archived.nextTableEventSequence]).toEqual([107, 1106]);
     for (const event of room.tableEvents)
       Object.assign(event, { private: { hand: ['hidden'] }, actionToken: 'secret-token' });
-    const online = new Set(room.members.map((member) => member!.session));
-    for (const member of room.members)
-      expect(view(room, member!.session, online, 'secret').tableEvents).toEqual(
-        archived.tableEvents,
-      );
+    const sessions = room.members.map((member) => member!.session!);
+    const online = new Set(sessions);
+    for (const session of sessions)
+      expect(view(room, session, online, 'secret').tableEvents).toEqual(archived.tableEvents);
   });
 
   it('initializes a new room and round-trips artificial events with independent counters', () => {
@@ -346,8 +345,9 @@ describe('table event archive', () => {
     const internal = room.tableEvents[0] as TableEvent & Record<string, unknown>;
     internal.privateTile = { id: 'hidden-tile' };
     internal.actionToken = 'hidden-token';
-    const online = new Set(room.members.map((member) => member!.session));
-    const views = room.members.map((member) => view(room, member!.session, online, 'secret'));
+    const sessions = room.members.map((member) => member!.session!);
+    const online = new Set(sessions);
+    const views = sessions.map((session) => view(room, session, online, 'secret'));
     expect(views.map(({ tableEvents }) => tableEvents)).toEqual(
       Array.from({ length: 4 }, () => views[0]!.tableEvents),
     );
