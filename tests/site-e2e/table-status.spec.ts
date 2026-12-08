@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { errors, expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { RoomCommand, RoomEvent, CommandAck } from '@nanjing-mahjong/shared-types';
 import { buGangRoom } from '../../apps/server/test/event-fixture';
@@ -52,7 +52,15 @@ async function mount(page: Page) {
     }
     return route.fulfill({ json: { state: view(room, 'p0', online, room.secret) } });
   });
-  await page.goto('/');
+  const navigationTimeout = 10_000;
+  try {
+    await page.goto('/', { timeout: navigationTimeout });
+  } catch (error) {
+    if (!(error instanceof errors.TimeoutError)) throw error;
+    await test.step('Retry the stalled page load', async () => {
+      await page.goto('/', { timeout: navigationTimeout });
+    });
+  }
   await expect(page.locator('.turn-banner')).toHaveText('轮到你出牌');
   return { room, online, control, ids };
 }

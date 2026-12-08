@@ -31,6 +31,10 @@ export default [
     },
   },
   {
+    files: ['data/ai-benchmark/v1.2-evaluation/rerun-*/run-evaluation.mjs'],
+    languageOptions: { globals: globals.node },
+  },
+  {
     files: ['apps/web/**/*.{ts,tsx}'],
     plugins: {
       'react-hooks': reactHooks,
