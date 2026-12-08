@@ -600,10 +600,6 @@
   font-variant-numeric: tabular-nums;
   padding: 12px 8px;
 }
-.final-panel .ranking > [data-rank='1'] {
-  border-radius: 6px;
-  background: #e8efdf;
-}
 @container app-screen (max-width: 480px) {
   .table-toolbar .table-history:not([open]) summary {
     max-width: 104px;

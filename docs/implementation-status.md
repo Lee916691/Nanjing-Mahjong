@@ -1,5 +1,13 @@
 # 好友联机版实施与验收记录
 
+## 2026-12-08 六筒、四季花牌与整将结算发布
+
+六筒上排两筒改为松绿，中、下两排四筒改为朱红。春夏秋冬的小字统一为朱红。整将排名取消第一名专属底色和圆角，保留名次和累计分。验收记录见[牌面前后对照](screenshots/tile-color-review.png)及[整将排名截图](screenshots/final-ranking.png)。
+
+构建、工作区测试、类型检查、D1/API 测试及结算页面 Playwright 测试通过。独立发布目录的 ESLint 与格式检查通过。本地开启全库 ESLint 时，未跟踪的 AI 基准脚本仍报 38 项错误。
+
+[正式站](https://nanma.upliftingbulb4.chatgpt.site)已发布 Sites 版本 #12，源码提交 `63918c65fb3d7a95a63adde63e38fd238d7a74be`，部署 `appgdep_6b17a45a727c8191b6e5b1d32c00845f`。沿用正式站环境修订 1。
+
 ## 2026-12-08 雨雀 V1.3.1 正式站发布
 
 [正式站](https://nanma.upliftingbulb4.chatgpt.site) 已发布 Sites 版本 #11，源码提交 `1acc1ee25dcbed47528ff4ed26bd67f12c23dffd`，部署 `appgdep_6b1793987d048191a8541beb36424206`。正式站环境修订 1 设置 `YUQUE_V131_NEW_BOTS=only`。四人房单独添加及一键补齐都只开放雨雀V1.3.1，服务端拒绝新增 V1.0.1。既有座位继续使用存档中的策略版本。人机表现等待仍为 900 ms。需要切回仅允许新增 V1.0.1 时，将正式站同一变量设为 `off` 并部署此版本。[开关和回退步骤](local-operations.md#正式站雨雀版本切换)

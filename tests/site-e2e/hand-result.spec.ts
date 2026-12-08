@@ -199,6 +199,10 @@ test('legacy payments stay readable and final match ranking, details and rematch
   await expect(page.locator('.final-panel')).toBeVisible();
   await expect(page.locator('.hand-result')).toHaveCount(0);
   await expect(page.locator('.ranking > div')).toHaveCount(4);
+  const first = page.locator('.ranking > [data-rank="1"]').first();
+  await expect(first).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(first).toHaveCSS('border-radius', '0px');
+  await page.locator('.ranking').screenshot({ path: test.info().outputPath('final-ranking.png') });
   await expect(page.locator('.final-hand-details .score-legacy')).toHaveCount(3);
   for (const seat of [0, 1, 2, 3])
     await expect(page.locator('.ranking')).toContainText(
