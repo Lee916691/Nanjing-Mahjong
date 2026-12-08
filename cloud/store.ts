@@ -39,7 +39,7 @@ export interface RequestContext {
 export class CloudStore {
   constructor(
     readonly db: Pick<D1Database, 'prepare' | 'batch'>,
-    readonly allowAdvanced = true,
+    readonly botMode?: string,
   ) {}
   private batch(operation: string, statements: D1PreparedStatement[]) {
     return measure('d1', operation, () => this.db.batch(statements));

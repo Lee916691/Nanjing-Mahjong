@@ -199,22 +199,41 @@ type WithDefense<T extends { analysis?: unknown }> = Omit<T, 'analysis'> & {
     | { strategy: string; plannedDiscard: string; defense: ReturnType<typeof defendDiscard> };
 };
 
+export type DefenseDiagnostic =
+  | 'locked-two'
+  | 'active-three'
+  | 'three-pure'
+  | 'global-rack'
+  | 'live-wait'
+  | 'evaluated-one-away'
+  | 'good-one-away'
+  | 'valuable-one-away';
+type ObserveDefense = (branch: DefenseDiagnostic) => void;
+
 interface DefenseTurns {
   reaction(
-    ...args: Parameters<typeof decideV12Reaction>
+    ...args: [...Parameters<typeof decideV12Reaction>, observe?: ObserveDefense]
   ): WithDefense<ReturnType<typeof decideV12Reaction>>;
   discard(
-    ...args: Parameters<typeof decideV12Discard>
+    ...args: [...Parameters<typeof decideV12Discard>, observe?: ObserveDefense]
   ): WithDefense<ReturnType<typeof decideV12Discard>>;
 }
-export function defenseTurns(defend: typeof defendDiscard): DefenseTurns {
-  const reaction: DefenseTurns['reaction'] = (...args) => {
-    const [game, seat, , debug] = args;
-    const decision = decideV12Reaction(...args);
+export function defenseTurns(
+  defend: (
+    ...args: [...Parameters<typeof defendDiscard>, observe?: ObserveDefense]
+  ) => ReturnType<typeof defendDiscard>,
+): DefenseTurns {
+  const reaction: DefenseTurns['reaction'] = (game, seat, random, debug, observe) => {
+    const decision = decideV12Reaction(game, seat, random, debug);
     if (!decision.plan) return decision;
     const threats = publicThreats(game, seat);
     if (!threats.length) return decision;
-    const defense = defend(projectedPengObservation(game, seat), threats, decision.plan.tileId);
+    const defense = defend(
+      projectedPengObservation(game, seat),
+      threats,
+      decision.plan.tileId,
+      observe,
+    );
     const plan = { ...decision.plan, tileId: defense.chosen };
     return {
       ...decision,
@@ -230,16 +249,15 @@ export function defenseTurns(defend: typeof defendDiscard): DefenseTurns {
     };
   };
 
-  const discard: DefenseTurns['discard'] = (...args) => {
-    const [game, , , plan] = args;
-    const decision = decideV12Discard(...args);
+  const discard: DefenseTurns['discard'] = (game, random, debug, plan, observe) => {
+    const decision = decideV12Discard(game, random, debug, plan);
     if (decision.action.type !== 'DISCARD_TILE' || plan || decision.fallback) return decision;
     const threats = publicThreats(game, game.currentPlayerIndex);
     if (!threats.length) return decision;
-    const defense = defend(createAiObservation(game), threats, decision.action.tileId);
+    const defense = defend(createAiObservation(game), threats, decision.action.tileId, observe);
     return {
       action: { type: 'DISCARD_TILE' as const, tileId: defense.chosen },
-      analysis: args[2] ? defense : undefined,
+      analysis: debug ? defense : undefined,
       fallback: undefined,
     };
   };

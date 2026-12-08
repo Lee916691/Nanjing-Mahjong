@@ -1,5 +1,6 @@
 import { getRuleSet } from '../rules/index.js';
 import { defendDiscard, defenseStrategy, defenseTurns, discardRisk } from './defense.js';
+import type { DefenseDiagnostic } from './defense.js';
 import { evaluateDiscards, naturalWaits } from './discard.js';
 import type { AiObservation } from './observation.js';
 import { projectOrdinaryDraw } from './peng.js';
@@ -89,9 +90,19 @@ export function sameWaits(a: Candidate, b: Candidate) {
   );
 }
 
-export function defendBalanced(...args: Parameters<typeof defendDiscard>) {
-  const [o, threats] = args;
-  const old = { ...defendDiscard(...args), strategy: name };
+export function defendBalanced(
+  o: Parameters<typeof defendDiscard>[0],
+  threats: Parameters<typeof defendDiscard>[1],
+  baseline?: Parameters<typeof defendDiscard>[2],
+  observe?: (branch: DefenseDiagnostic) => void,
+) {
+  const old = { ...defendDiscard(o, threats, baseline), strategy: name };
+  if (observe) {
+    if (threats.some((t) => t.lockedThird)) observe('locked-two');
+    if (threats.some((t) => t.fourth)) observe('active-three');
+    if (threats.some((t) => t.pure)) observe('three-pure');
+    if (threats.some((t) => t.rack)) observe('global-rack');
+  }
   if (old.chosen === old.baseline || !threats.some((t) => t.lockedThird)) return old;
   // Only the locked third-mouth component is removed. Keep every independent V1.3 defense.
   const attack = defendDiscard(
@@ -110,6 +121,7 @@ export function defendBalanced(...args: Parameters<typeof defendDiscard>) {
   const base = ranked.find((c) => faceIndex(tiles.get(c.tileId)!) === faceIndex(tile))!;
   const keep = (reason: string) => ({ ...old, chosen: tile.id, risk, reason });
   if (base.legalUnknown) {
+    observe?.('live-wait');
     let choice = keep('保留合法活听');
     for (const c of ranked) {
       if (!sameWaits(base, c)) continue;
@@ -125,7 +137,10 @@ export function defendBalanced(...args: Parameters<typeof defendDiscard>) {
     return choice;
   }
   if (base.shanten === 1 && o.wallCount > 0) {
+    observe?.('evaluated-one-away');
     const reason = classifyOneAway(oneAwayQuality(o, base));
+    if (reason === '好型一向听') observe?.('good-one-away');
+    if (reason === '可信大牌一向听') observe?.('valuable-one-away');
     if (reason !== '普通一向听') return keep(reason);
   }
   return old;

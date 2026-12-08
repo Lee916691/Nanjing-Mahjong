@@ -10,13 +10,14 @@ export function metric(event: string, fields: Record<string, string | number | b
 export function measure<T>(event: string, operation: string, work: () => Promise<T>): Promise<T> {
   if (!stagingMetrics) return work();
   const started = performance.now();
+  const startedAt = Date.now();
   return work().then(
     (result) => {
-      metric(event, { operation, wallMs: performance.now() - started, ok: true });
+      metric(event, { operation, startedAt, wallMs: performance.now() - started, ok: true });
       return result;
     },
     (error: unknown) => {
-      metric(event, { operation, wallMs: performance.now() - started, ok: false });
+      metric(event, { operation, startedAt, wallMs: performance.now() - started, ok: false });
       throw error;
     },
   );

@@ -83,8 +83,9 @@ describe('AI_V1_3_1 locked third mouth', () => {
     expect(bot && 'turns' in bot && bot.turns.reaction).toBe(balancedTurns.reaction);
     expect(bot && 'turns' in bot && bot.turns.discard).toBe(balancedTurns.discard);
     expect(bot && 'turns' in bot && bot.turns.diHu).toBe(decideV12DiHu);
-    expect(roomBotOptions(true).map(({ version }) => version)).toEqual(['1.0.1', '1.3.1']);
-    expect(roomBotOptions(false).map(({ version }) => version)).toEqual(['1.0.1']);
+    expect(roomBotOptions().map(({ version }) => version)).toEqual(['1.0.1', '1.3.1']);
+    expect(roomBotOptions('off').map(({ version }) => version)).toEqual(['1.0.1']);
+    expect(roomBotOptions('only').map(({ version }) => version)).toEqual(['1.3.1']);
   });
   it('keeps the actual offensive discard when the only lower risk discard breaks a legal live wait', () => {
     const g = game(ready);
@@ -95,6 +96,21 @@ describe('AI_V1_3_1 locked third mouth', () => {
     expect(decision.risk.third).toBeGreaterThan(old.risk.third);
     expect(balancedTurns.discard(g).action).toEqual({ type: 'DISCARD_TILE', tileId: base.tileId });
   });
+  it.each([
+    [ready, ['locked-two', 'live-wait']],
+    [good, ['locked-two', 'evaluated-one-away', 'good-one-away']],
+  ] as const)(
+    'observes existing defense branches without changing the decision for %s',
+    (pattern, expected) => {
+      const g = game(pattern);
+      const branches: string[] = [];
+      const actual = balancedTurns.discard(g, undefined, false, undefined, (branch) =>
+        branches.push(branch),
+      );
+      expect(actual).toEqual(balancedTurns.discard(g));
+      expect(branches).toEqual(expect.arrayContaining([...expected]));
+    },
+  );
   it('finds an equivalent safer alternative even when the safest discard is not equivalent', () => {
     const g = game('1234/12356/456/11');
     river(g, [tile('wan-4', 2), tile('wind-east', 3)]);

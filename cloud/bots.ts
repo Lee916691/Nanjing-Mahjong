@@ -40,7 +40,7 @@ async function runBots(store: CloudStore, initial: CloudRoom, due: number) {
     )
       return;
     const { room, record, online } = loaded;
-    if (!tickBots(room, online, Date.now())) return;
+    if (!tickBots(room, online, Date.now(), 'waitUntil')) return;
     if (!(await store.saveClock(room, record.version, true))) continue;
     if (due > 0) metric('bot-save', { overdueMs: Date.now() - due });
     const next = botTurnDue(room);

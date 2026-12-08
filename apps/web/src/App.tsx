@@ -95,7 +95,7 @@ export function App() {
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [roomOptions, setRoomOptions] = useState(false);
   const [botPicker, setBotPicker] = useState<{ roomId: string; seat?: number } | null>(null);
-  const [botVersion, setBotVersion] = useState('1.0.1');
+  const [botVersion, setBotVersion] = useState('');
   const botOptions = room?.botOptions ?? [{ version: '1.0.1', name: '雨雀V1.0.1' }];
   const selectedBot = botOptions.find(({ version }) => version === botVersion) ?? botOptions[0]!;
   const botVersionSelect = useRef<HTMLSelectElement>(null);
@@ -103,7 +103,7 @@ export function App() {
     if (botPicker) botVersionSelect.current?.focus();
   }, [botPicker]);
   function chooseBot(roomId: string, seat?: number) {
-    setBotVersion('1.0.1');
+    setBotVersion(botOptions[0]!.version);
     setBotPicker({ roomId, seat });
   }
   const roomOptionsPanel = useRef<HTMLElement>(null);

@@ -130,7 +130,7 @@ async function snapshot(
       if (!(await store.saveClock(room, record.version, !wasPaused && hasRoomBots(room)))) continue;
       schedule?.(room, online);
     } else if (waking) schedule?.(room, online);
-    return view(room, session.token, online, room.secret, store.allowAdvanced);
+    return view(room, session.token, online, room.secret, store.botMode);
   }
   return fail('BUSY', '牌局正在同步，请稍后重试', 503);
 }
@@ -192,7 +192,7 @@ async function command(
       version = loaded!.record.version;
       const online = context.online;
       const beforeStatus = room.status;
-      const outcome = execute(room, event, cmd, session.token, online, store.allowAdvanced);
+      const outcome = execute(room, event, cmd, session.token, online, store.botMode);
       left = outcome.left;
       disconnect = outcome.disconnect;
       destroy = outcome.destroy === true;
@@ -233,7 +233,7 @@ async function command(
               session.token,
               new Set([...context.online, ...(!disconnect ? [session.token] : [])]),
               room.secret,
-              store.allowAdvanced,
+              store.botMode,
             ),
         left,
         disconnect,
@@ -242,12 +242,18 @@ async function command(
   }
   return fail('BUSY', '同时操作较多，请重试', 503);
 }
+interface DiagnosticRequest {
+  requestTag: string;
+  roomTag: string;
+}
+
 function streamState(
   store: CloudStore,
   session: Session,
   connection: string,
   initial: RoomView | null,
   schedule?: ScheduleBots,
+  diagnostic?: DiagnosticRequest,
 ): Response {
   const encoder = new TextEncoder();
   let canceled = false,
@@ -256,10 +262,14 @@ function streamState(
     playing = initial?.status === 'playing',
     samples = 0,
     totalMs = 0,
+    unchanged = 0,
     reported = false;
-  const report = () => {
+  const report = (end: 'close' | 'cancel' | 'error') => {
     if (!reported && samples > 0) {
       reported = true;
+      if (diagnostic) {
+        metric('stream-summary', { ...diagnostic, samples, unchanged, syncWallMs: totalMs, end });
+      }
       console.info(
         JSON.stringify({ event: 'sync-latency', samples, meanMs: Math.round(totalMs / samples) }),
       );
@@ -273,7 +283,7 @@ function streamState(
     async pull(controller) {
       if (canceled) return;
       if (Date.now() - started > 5000 || count++ >= 35) {
-        report();
+        report('close');
         controller.close();
         return;
       }
@@ -306,11 +316,13 @@ function streamState(
         samples++;
         playing = state?.status === 'playing';
         const serialized = JSON.stringify(state);
+        if (diagnostic && serialized === last) unchanged++;
         controller.enqueue(
           encoder.encode((serialized === last ? '{}' : JSON.stringify({ state })) + '\n'),
         );
         last = serialized;
       } catch (error) {
+        report('error');
         const incompatible = archiveError(error);
         if (incompatible) {
           console.error('Cloud room archive rejected', incompatible.code);
@@ -323,7 +335,7 @@ function streamState(
     },
     cancel() {
       canceled = true;
-      report();
+      report('cancel');
     },
   });
   return new Response(stream, {
@@ -340,15 +352,13 @@ const worker = {
     request: Request,
     env: Env,
     ctx?: Pick<ExecutionContext, 'waitUntil'>,
+    diagnostic?: DiagnosticRequest,
   ): Promise<Response> {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/') && url.pathname !== '/health')
       return env.ASSETS.fetch(request);
     try {
-      const store = new CloudStore(
-        env.DB.withSession('first-primary'),
-        env.YUQUE_V131_NEW_BOTS !== 'off',
-      );
+      const store = new CloudStore(env.DB.withSession('first-primary'), env.YUQUE_V131_NEW_BOTS);
       const schedule = ctx && scheduleBots(store, ctx);
       if (url.pathname === '/health') {
         await store.db.prepare('SELECT 1').first();
@@ -408,6 +418,7 @@ const worker = {
           connection,
           await snapshot(store, session, waking, context, schedule),
           schedule,
+          diagnostic,
         );
       if (url.pathname === '/api/poll')
         return json({ state: await snapshot(store, session, waking, context, schedule) });
@@ -477,9 +488,20 @@ export default {
     if (!stagingMetrics) return worker.fetch(request, env, ctx);
     const path = new URL(request.url).pathname;
     if (!measuredRoutes.has(path)) return worker.fetch(request, env, ctx);
+    const requestTag = request.headers.get('X-Nanma-Trace');
+    const roomTag = request.headers.get('X-Nanma-Room-Trace');
+    const validTag = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
+    const diagnostic =
+      requestTag && roomTag && validTag.test(requestTag) && validTag.test(roomTag)
+        ? { requestTag, roomTag }
+        : undefined;
     const started = performance.now();
-    return worker.fetch(request, env, ctx).then((response) => {
+    if (diagnostic)
+      metric('request-enter', { ...diagnostic, operation: path, startedAt: Date.now() });
+    return worker.fetch(request, env, ctx, diagnostic).then((response) => {
+      if (diagnostic) response.headers.set('X-Nanma-Trace', diagnostic.requestTag);
       metric('request', {
+        ...diagnostic,
         operation: path,
         status: response.status,
         responseWallMs: performance.now() - started,

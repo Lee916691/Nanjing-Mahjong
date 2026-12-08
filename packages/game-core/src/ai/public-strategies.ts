@@ -18,7 +18,11 @@ const strategies = new Map<string, typeof base | typeof advanced>([
 export function getRoomBot(version: string): typeof base | typeof advanced | undefined {
   return strategies.get(version);
 }
-export const roomBotOptions = (allowAdvanced: boolean) =>
-  [...strategies].flatMap(([version, { name }]) =>
-    allowAdvanced || version === defaultRoomBotVersion ? [{ version, name }] : [],
-  );
+export const roomBotOptions = (mode?: string) =>
+  [...strategies]
+    .filter(([version]) => {
+      if (mode === 'only') return version === balancedStrategy.version;
+      if (mode === 'off') return version === defaultRoomBotVersion;
+      return true;
+    })
+    .map(([version, { name }]) => ({ version, name }));

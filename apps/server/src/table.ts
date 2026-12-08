@@ -3,7 +3,6 @@ import { metric, stagingMetrics } from './staging-metrics.js';
 import {
   applyAction,
   decideDiscardTurn,
-  defaultRoomBotVersion,
   getRoomBot,
   roomBotOptions,
   decideBot,
@@ -25,6 +24,7 @@ import {
 } from '@nanjing-mahjong/game-core';
 import type {
   RoomBotPengPlan,
+  DefenseDiagnostic,
   GameAction,
   GameState,
   MatchState,
@@ -146,13 +146,13 @@ export function manageRoomBots(
   command: RoomCommand,
   actor: number,
   online: Set<string>,
-  allowAdvanced = true,
+  botMode?: string,
 ): { code: string; message: string } | undefined {
   if (actor !== room.host || !isHuman(room.members[actor] ?? null))
     return { code: 'FORBIDDEN', message: '只有房主可以管理人机' };
   if (roomRuleSet(room) !== 'nanjing-open' || room.status !== 'waiting')
     return { code: 'INVALID_STATE', message: '只能在四人好友房开局前管理人机' };
-  const { seat, botVersion = defaultRoomBotVersion } = command;
+  const { seat } = command;
   if (event !== 'room:fill-bots' && !isSeat(seat))
     return { code: 'BAD_REQUEST', message: '座位无效' };
   if (event === 'room:remove-bot') {
@@ -160,7 +160,9 @@ export function manageRoomBots(
       return { code: 'SEAT_UNAVAILABLE', message: '该座位没有人机' };
     room.members[seat!] = null;
   } else {
-    if (!getRoomBot(botVersion) || (!allowAdvanced && botVersion !== defaultRoomBotVersion))
+    const options = roomBotOptions(botMode);
+    const botVersion = command.botVersion ?? options[0]!.version;
+    if (!options.some(({ version }) => version === botVersion))
       return { code: 'BAD_REQUEST', message: '该人机版本未开放' };
     if (event === 'room:add-bot') {
       if (room.members[seat!] !== null)
@@ -1249,11 +1251,18 @@ export function botTurnDue(room: SavedRoom): number | undefined {
     : undefined;
 }
 
-export function tickBots(room: SavedRoom, online: Set<string>, now: number): boolean {
+type DecisionPhase = 'foreground' | 'sync-recovery' | 'waitUntil';
+
+export function tickBots(
+  room: SavedRoom,
+  online: Set<string>,
+  now: number,
+  phase?: DecisionPhase,
+): boolean {
   const due = botTurnDue(room);
   if (due === undefined || now < due || paused(room, online)) return false;
   if (stagingMetrics && due > 0) metric('bot-lag', { overdueMs: now - due });
-  advance(room, now);
+  advance(room, now, phase);
   room.revision++;
   return true;
 }
@@ -1262,18 +1271,24 @@ function botDecision<T extends { action: GameAction; plan?: unknown; fallback?: 
   room: SavedRoom,
   seat: number,
   stage: string,
-  decide: () => T,
+  decide: (observe?: (branch: DefenseDiagnostic) => void) => T,
+  phase: DecisionPhase,
 ): T {
   if (!stagingMetrics) return decide();
   const started = performance.now();
   const common = {
     version: room.members[seat]!.botVersion!,
     hand: room.match!.currentHandIndex + 1,
+    epoch: room.epoch,
+    revision: room.revision,
+    startedAt: Date.now(),
     seat,
     stage,
+    phase,
   };
   try {
-    const decision = decide();
+    const branches: DefenseDiagnostic[] = [];
+    const decision = decide((branch) => branches.push(branch));
     const elapsed = performance.now() - started;
     const { action } = decision;
     metric('decision', {
@@ -1282,6 +1297,7 @@ function botDecision<T extends { action: GameAction; plan?: unknown; fallback?: 
       wallMs: elapsed > 0 ? elapsed : null,
       plan: !!decision.plan || !!room.botPengPlans?.[seat],
       fallback: !!decision.fallback,
+      branches: branches.join(','),
       ok: true,
     });
     return decision;
@@ -1291,7 +1307,11 @@ function botDecision<T extends { action: GameAction; plan?: unknown; fallback?: 
   }
 }
 
-export function advance(room: SavedRoom, now = Date.now()): void {
+export function advance(
+  room: SavedRoom,
+  now = Date.now(),
+  phase: DecisionPhase = 'foreground',
+): void {
   for (let guard = 0; guard < 200; guard++) {
     const match = room.match;
     if (!match || room.status !== 'playing') return;
@@ -1357,24 +1377,32 @@ export function advance(room: SavedRoom, now = Date.now()): void {
         if (room.reactions[String(available.playerIndex)]) continue;
         const bot = botAt(room, available.playerIndex);
         if (bot) {
-          const { action, plan } = botDecision(room, available.playerIndex, 'reaction', () =>
-            'turns' in bot
-              ? bot.turns.reaction(
-                  {
-                    ...game,
-                    pendingAction: {
-                      type: 'reaction',
-                      playerIndex: available.playerIndex,
-                      seat: available.seat,
+          const { action, plan } = botDecision(
+            room,
+            available.playerIndex,
+            'reaction',
+            (observe) =>
+              'turns' in bot
+                ? bot.turns.reaction(
+                    {
+                      ...game,
+                      pendingAction: {
+                        type: 'reaction',
+                        playerIndex: available.playerIndex,
+                        seat: available.seat,
+                      },
                     },
-                  },
-                  available.playerIndex,
-                )
-              : decideBot(bot.strategy, {
-                  type: 'reaction',
-                  playerIndex: available.playerIndex,
-                  responses: available.responseTypes,
-                }),
+                    available.playerIndex,
+                    undefined,
+                    false,
+                    observe,
+                  )
+                : decideBot(bot.strategy, {
+                    type: 'reaction',
+                    playerIndex: available.playerIndex,
+                    responses: available.responseTypes,
+                  }),
+            phase,
           );
           if (action.type === 'SUBMIT_REACTION')
             room.reactions[String(available.playerIndex)] = action.responseType;
@@ -1398,10 +1426,15 @@ export function advance(room: SavedRoom, now = Date.now()): void {
       const playerIndex = game.pendingAction.playerIndex;
       const bot = playerIndex === null ? undefined : botAt(room, playerIndex);
       if (bot && playerIndex !== null) {
-        const decision = botDecision(room, playerIndex, 'di-hu', () =>
-          'turns' in bot
-            ? bot.turns.diHu(game, playerIndex)
-            : decideBot(bot.strategy, { type: 'di-hu', playerIndex }),
+        const decision = botDecision(
+          room,
+          playerIndex,
+          'di-hu',
+          () =>
+            'turns' in bot
+              ? bot.turns.diHu(game, playerIndex)
+              : decideBot(bot.strategy, { type: 'di-hu', playerIndex }),
+          phase,
         );
         apply(room, decision.action);
         room.epoch++;
@@ -1414,10 +1447,15 @@ export function advance(room: SavedRoom, now = Date.now()): void {
       if (now < room.practiceTurnAt) return;
       delete room.practiceTurnAt;
       const plan = room.botPengPlans?.[game.currentPlayerIndex];
-      const decision = botDecision(room, game.currentPlayerIndex, 'discard-turn', () =>
-        'turns' in bot
-          ? bot.turns.discard(game, undefined, false, plan)
-          : decideDiscardTurn(game, bot.strategy),
+      const decision = botDecision(
+        room,
+        game.currentPlayerIndex,
+        'discard-turn',
+        (observe) =>
+          'turns' in bot
+            ? bot.turns.discard(game, undefined, false, plan, observe)
+            : decideDiscardTurn(game, bot.strategy),
+        phase,
       );
       delete room.botPengPlans;
       apply(room, decision.action);
@@ -1524,7 +1562,7 @@ export function view(
   session: string,
   online: Set<string>,
   secret: string,
-  allowAdvanced = true,
+  botMode?: string,
 ): RoomView {
   const self = room.members.findIndex((m) => m?.session === session);
   const match = room.match,
@@ -1541,7 +1579,7 @@ export function view(
     status: room.status,
     paused: stopped,
     ...(room.status === 'waiting' && self === room.host && roomRuleSet(room) === 'nanjing-open'
-      ? { botOptions: roomBotOptions(allowAdvanced) }
+      ? { botOptions: roomBotOptions(botMode) }
       : {}),
     players: room.members.map((member, seat) => {
       if (!member) return null;

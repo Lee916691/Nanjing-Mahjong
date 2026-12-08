@@ -201,6 +201,38 @@ async function table(env: Env, duo = false) {
   return { clients, roomId };
 }
 describe('Sites D1 room service', () => {
+  it('lists and adds only 1.3.1 in release mode while preserving old seats and receipts', async () => {
+    const { env } = setup();
+    const host = await client(env);
+    const created = await command(env, host, 'room:create', { name: '发布测试' });
+    const roomId = created.body.ack.roomId!;
+    const legacy = { roomId, seat: 1, botVersion: '1.0.1' };
+    const id = crypto.randomUUID();
+    const added = await command(env, host, 'room:add-bot', legacy, id);
+    expect(added.body.ack.ok).toBe(true);
+    env.YUQUE_V131_NEW_BOTS = 'only';
+    const replay = await command(env, host, 'room:add-bot', legacy, id);
+    expect(replay.body.ack).toEqual(added.body.ack);
+    expect(replay.body.state?.botOptions).toEqual([{ version: '1.3.1', name: '雨雀V1.3.1' }]);
+    for (const [event, args] of [
+      ['room:add-bot', { ...legacy, seat: 2 }],
+      ['room:fill-bots', { roomId, botVersion: legacy.botVersion }],
+    ] as const) {
+      expect((await command(env, host, event, args)).body.ack.error?.code).toBe('BAD_REQUEST');
+    }
+    const one = await command(env, host, 'room:add-bot', { roomId, seat: 2 });
+    expect(one.body.state?.players[2]?.botVersion).toBe('1.3.1');
+    const filled = await command(env, host, 'room:fill-bots', { roomId });
+    expect(filled.body.state?.players.slice(1).map((seat) => seat?.botVersion)).toEqual([
+      '1.0.1',
+      '1.3.1',
+      '1.3.1',
+    ]);
+    expect((await new CloudStore(env.DB, 'only').room(roomId))?.room.members[1]?.botVersion).toBe(
+      '1.0.1',
+    );
+  });
+
   it('blocks new 1.3.1 choices after rollback and preserves saved seats and receipts', async () => {
     const { env } = setup();
     const host = await client(env);
@@ -224,7 +256,7 @@ describe('Sites D1 room service', () => {
       '1.0.1',
       '1.0.1',
     ]);
-    const persisted = await new CloudStore(env.DB, false).room(roomId);
+    const persisted = await new CloudStore(env.DB, 'off').room(roomId);
     expect(persisted?.room.members[1]).toEqual({ botVersion: '1.3.1' });
   });
   it('advances after the request without polls, rejects stale workers and pauses for a disconnected human', async () => {
