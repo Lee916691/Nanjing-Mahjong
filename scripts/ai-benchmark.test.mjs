@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, readFileSync } from 'node:fs';
@@ -327,4 +328,38 @@ test('held-out waves cannot run a block beyond the first crossing', () => {
   ])
     assert.equal(attackBatchSize(remaining, jobs), count);
   for (const completed of [1, 2, 3]) assert.equal(attackBatchSize(-5, 8, completed), 4 - completed);
+});
+
+test('offense-only experiment arms are offline and released room strategies remain registered', () => {
+  for (const name of [
+    'AI_OFFENSE_A',
+    'AI_OFFENSE_B',
+    'AI_OFFENSE_C',
+    'AI_OFFENSE_D',
+    'AI_OFFENSE_D1',
+    'AI_V1_4_2_T',
+    'AI_V1_4_2_S',
+    'AI_V1_4_2_TS',
+  ]) {
+    assert.equal(getRoomBot(strategies.get(name).version), undefined);
+  }
+  assert.ok(getRoomBot('1.0.1'));
+  assert.ok(getRoomBot('1.3.1'));
+  assert.ok(getRoomBot('1.4.2'));
+});
+
+test('released 1.4.2 replays frozen S actions and settlement', () => {
+  assert.equal(strategies.get('AI_V1_4_2').version, '1.4.2');
+  const run = (name) => {
+    const hash = createHash('sha256');
+    const r = simulate({
+      seed: 14261005,
+      seats: ['AI_V1_3_1', name, 'AI_V1_3_1', 'AI_V1_3_1'],
+      auditStep: (hand, action) => hash.update(JSON.stringify([hand, action]) + '\n'),
+    });
+    assert.equal(r.error, undefined);
+    assert.deepEqual(r.fallbackEvents, []);
+    return [hash.digest('hex'), r.steps, r.stats.map((s) => s.net)];
+  };
+  assert.deepEqual(run('AI_V1_4_2'), run('AI_V1_4_2_S'));
 });

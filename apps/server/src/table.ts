@@ -259,7 +259,7 @@ function validateRoomMode(room: SavedRoom, id: RuleSetId): void {
         ([seat, plan]) =>
           !validIndex(Number(seat)) ||
           String(Number(seat)) !== seat ||
-          room.members[Number(seat)]?.botVersion !== '1.3.1' ||
+          !('turns' in (botAt(room, Number(seat)) ?? {})) ||
           !isRecord(plan) ||
           !hasOnlyKeys(plan, ['playerIndex', 'claimedTileId', 'tileId']) ||
           plan.playerIndex !== Number(seat) ||

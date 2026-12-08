@@ -201,6 +201,55 @@ async function table(env: Env, duo = false) {
   return { clients, roomId };
 }
 describe('Sites D1 room service', () => {
+  it('defaults new seats to 1.4.2, keeps 1.3.1 selectable and restores seats after rollback', async () => {
+    const { env } = setup();
+    const host = await client(env);
+    const created = await command(env, host, 'room:create', { name: '发布测试' });
+    const roomId = created.body.ack.roomId!;
+    const legacy = await command(env, host, 'room:add-bot', {
+      roomId,
+      seat: 1,
+      botVersion: '1.0.1',
+    });
+    expect(legacy.body.ack.ok).toBe(true);
+
+    env.YUQUE_V131_NEW_BOTS = 'v142';
+    const selected = await command(env, host, 'room:add-bot', {
+      roomId,
+      seat: 2,
+      botVersion: '1.3.1',
+    });
+    expect(selected.body.state?.botOptions?.map(({ version }) => version)).toEqual([
+      '1.4.2',
+      '1.3.1',
+    ]);
+    expect(selected.body.state?.players[2]?.botVersion).toBe('1.3.1');
+    const rejected = await command(env, host, 'room:fill-bots', { roomId, botVersion: '1.0.1' });
+    expect(rejected.body.ack.error?.code).toBe('BAD_REQUEST');
+    const filled = await command(env, host, 'room:fill-bots', { roomId });
+    expect(filled.body.state?.players.slice(1).map((seat) => seat?.botVersion)).toEqual([
+      '1.0.1',
+      '1.3.1',
+      '1.4.2',
+    ]);
+    const removed = await command(env, host, 'room:remove-bot', { roomId, seat: 3 });
+    expect(removed.body.ack.ok).toBe(true);
+    const id = crypto.randomUUID();
+    const added = await command(env, host, 'room:add-bot', { roomId, seat: 3 }, id);
+    expect(added.body.state?.players[3]?.botVersion).toBe('1.4.2');
+
+    env.YUQUE_V131_NEW_BOTS = 'only';
+    const replay = await command(env, host, 'room:add-bot', { roomId, seat: 3 }, id);
+    expect(replay.body.ack).toEqual(added.body.ack);
+    expect(replay.body.state?.botOptions?.map(({ version }) => version)).toEqual(['1.3.1']);
+    expect(replay.body.state?.players[3]?.botVersion).toBe('1.4.2');
+    const unavailable = await command(env, host, 'room:fill-bots', { roomId, botVersion: '1.4.2' });
+    expect(unavailable.body.ack.error?.code).toBe('BAD_REQUEST');
+    const ready = await command(env, host, 'room:ready', { roomId, ready: true });
+    expect(ready.body.state?.status).toBe('playing');
+    expect(ready.body.state?.players[3]?.botVersion).toBe('1.4.2');
+  });
+
   it('lists and adds only 1.3.1 in release mode while preserving old seats and receipts', async () => {
     const { env } = setup();
     const host = await client(env);

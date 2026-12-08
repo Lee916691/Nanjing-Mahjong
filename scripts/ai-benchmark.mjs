@@ -288,7 +288,7 @@ async function main() {
     console.log(
       'AI: ' +
         [...strategies.keys()].join(', ') +
-        '. --hands completes the match and seat cycle. V1.4: --attack-schedule with --schedule, or --attack-holdout with --hands. Details: docs/ai-benchmark.md',
+        '. --hands completes the match and seat cycle. V1.4: --attack-schedule with --schedule. V1.4 / AI_OFFENSE: --attack-holdout with --hands. Details: docs/ai-benchmark.md',
     );
     return;
   }
@@ -338,7 +338,7 @@ async function main() {
       schedule ||
       layout ||
       jobs % 4 ||
-      !candidate.startsWith('AI_V1_4_'))
+      (!candidate.startsWith('AI_V1_4_') && !candidate.startsWith('AI_OFFENSE_')))
   )
     throw Error('Invalid attack holdout block configuration');
   const block = layouts?.length ?? 4;

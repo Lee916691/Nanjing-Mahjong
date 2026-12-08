@@ -36,6 +36,11 @@ import {
 import { balancedStrategy, balancedTurns } from '../packages/game-core/dist/ai/balanced-defense.js';
 import { faceIndex } from '../packages/game-core/dist/ai/shanten.js';
 import { attackTurns } from '../packages/game-core/dist/ai/attack-turns.js';
+import {
+  offenseTurns,
+  yuque142Turns,
+  yuque142Version,
+} from '../packages/game-core/dist/ai/offense.js';
 const kongTurns = new Map([
   [kongStrategy, { reaction: decideV12Reaction, discard: decideV12Discard }],
   [defenseStrategy, { reaction: decideV13Reaction, discard: decideV13Discard }],
@@ -69,6 +74,26 @@ for (const [label, window] of [
   register(p);
   kongTurns.set(p, attackTurns(window, label === 'A_M' ? 0.5 : 0));
 }
+
+for (const arm of ['A', 'B', 'C', 'D1', 'D']) {
+  const p = {
+    ...balancedStrategy,
+    name: 'AI_OFFENSE_' + arm,
+    version: 'offense-dev-' + (arm === 'D' ? 'D123' : arm === 'D1' ? 'D' : arm),
+  };
+  register(p);
+  kongTurns.set(p, offenseTurns(arm));
+}
+
+for (const arm of ['T', 'S', 'TS']) {
+  const p = { ...balancedStrategy, name: 'AI_V1_4_2_' + arm, version: '1.4.2-dev-' + arm };
+  register(p);
+  kongTurns.set(p, offenseTurns(arm));
+}
+
+const release142 = { ...balancedStrategy, name: 'AI_V1_4_2', version: yuque142Version };
+register(release142);
+kongTurns.set(release142, yuque142Turns());
 
 export function rng(seed) {
   const next = () => {
@@ -237,8 +262,10 @@ export function simulate({
   debug,
   onTrace,
   attackProbe,
+  discardLatency,
   attackEvaluation,
   onAttackChange,
+  eachAttackChange,
   auditStep,
   evaluation,
   kongMetrics,
@@ -603,7 +630,10 @@ export function simulate({
               : decideDiscardTurn(game, policies[seat], policyRandom[seat], debug, pengPlan);
             const expectedPlan = pengPlan;
             pengPlan = undefined;
-            sampleTime(stats[seat], performance.now() - time);
+            const elapsed = performance.now() - time;
+            sampleTime(stats[seat], elapsed);
+            if (discardLatency)
+              increment((stats[seat].discardLatencyUs ??= {}), Math.ceil(elapsed * 1000));
             if (fallback) {
               stats[seat].fallbacks++;
               fallbackEvents.push({
@@ -639,7 +669,7 @@ export function simulate({
             }
             if (
               onAttackChange &&
-              firstAttackChange &&
+              (firstAttackChange || eachAttackChange) &&
               attack &&
               attack.baseline !== attack.report.chosen
             ) {
@@ -751,6 +781,20 @@ export function simulate({
                 if (attack) {
                   increment(s, 'attackScreened');
                   increment(s.attackDetails, attack.report.reason ?? 'complete');
+                  if (attack.report.reason?.startsWith('offense-')) {
+                    const stage = shape.legalUnknown
+                      ? 'live'
+                      : shape.shanten === 1
+                        ? 'one'
+                        : attack.report.reason === 'offense-D' && shape.shanten === 2
+                          ? 'two'
+                          : attack.report.reason === 'offense-D' && shape.shanten === 3
+                            ? 'three'
+                            : 'other';
+                    increment(s.attackDetails, 'eligible/' + stage);
+                    if (action.tileId !== attack.baseline)
+                      increment(s.attackDetails, 'changed/' + stage);
+                  }
                   const row = attack.report.candidates?.find((c) => c.tileId === action.tileId);
                   if (row) {
                     if (match.currentHand.phase === 'ended') increment(s, 'forecastEnded');

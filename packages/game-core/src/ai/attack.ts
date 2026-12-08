@@ -46,7 +46,8 @@ export function improvement(
   reuseProfiles = true,
 ) {
   const counts = countFaces(standing.hand),
-    evaluate = createHandEvaluator(standing.melds, reuseProfiles);
+    evaluate = createHandEvaluator(standing.melds, reuseProfiles),
+    shanten = evaluate(counts).shanten;
   const unknown = standing.knownCounts.map((k) => 4 - k),
     U = unknown.reduce((a, b) => a + b, 0);
   const branches = unknown.flatMap((mass, index) => {
@@ -60,7 +61,7 @@ export function improvement(
       counts[d]!--;
       const shape = evaluate(counts);
       counts[d]!++;
-      if (shape.shanten !== 1) continue;
+      if (shape.shanten !== shanten) continue;
       const E = unknown.reduce((s, u, i) => s + (shape.improving & (1 << i) ? u : 0), 0);
       if (d === index) unchanged = E;
       best = Math.max(best, E);

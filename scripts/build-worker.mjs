@@ -3,8 +3,12 @@ import { mkdir, cp, writeFile, readFile } from 'node:fs/promises';
 import { env } from 'node:process';
 const hosting = JSON.parse(await readFile('.openai/hosting.json', 'utf8'));
 const stagingMetrics = env.NANMA_STAGING_METRICS === '1';
-if (stagingMetrics && hosting.project_id !== 'appgprj_6b16b7ec58a48191a871e5d95bf26f3f') {
-  throw new Error('Staging metrics require the nanma-staging project manifest');
+const staging142 = env.NANMA_STAGING_V142 === '1';
+if (
+  (stagingMetrics || staging142) &&
+  hosting.project_id !== 'appgprj_6b16b7ec58a48191a871e5d95bf26f3f'
+) {
+  throw new Error('Staging-only builds require the nanma-staging project manifest');
 }
 await mkdir('dist/server', { recursive: true });
 await build({
@@ -17,7 +21,10 @@ await build({
   external: ['node:*'],
   conditions: ['workerd', 'worker', 'browser'],
   minify: true,
-  define: { __YUQUE_STAGING_PERF__: JSON.stringify(stagingMetrics) },
+  define: {
+    __YUQUE_STAGING_V142__: JSON.stringify(staging142),
+    __YUQUE_STAGING_PERF__: JSON.stringify(stagingMetrics),
+  },
 });
 await cp('apps/web/dist', 'dist/client', { recursive: true });
 await mkdir('dist/.openai', { recursive: true });
