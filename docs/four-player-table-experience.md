@@ -6,7 +6,7 @@
 
 验收：核对普通摸牌不减、摸花及连续尾补按实际张数减少、各席重读一致；浏览器核对无架牌、四席同架、零值及缺字段，留桌面和横屏截图。
 
-本地已完成，未发布。服务端手牌事件测试 24 项、公开牌区浏览器测试 4 项、构建、工作区与 Cloud 类型检查、变更代码 ESLint 均通过；[普通罗盘](../design-preview/mahjong-table/remaining-flowers.png)及[四席同架横屏](../design-preview/mahjong-table/remaining-flowers-four-mobile.png)已核对。
+已随正式站第 14 版发布。已核对[普通罗盘](../design-preview/mahjong-table/remaining-flowers.png)及[四席同架横屏](../design-preview/mahjong-table/remaining-flowers-four-mobile.png)。[发布与验证记录](implementation-status.md#2026-12-09-全球架牌与余花正式站发布)。
 
 ## 2026-12-08 全球架牌提示居中（预览已确认）
 
@@ -14,7 +14,7 @@
 
 验收：用模拟安全视图检查无标记、单席、多席及移除后的显示；桌面和手机横屏预览须能辨认归属与牌面，不遮挡牌河及操作区。补测四人桌 2、3、4 席同时有效，各席与牌面一一对应，即使牌面相同也分别保留；在桌面与触屏横屏量测每项不重叠、不越出桌心、桌心不压牌河，给上、下方位字与标题、余牌留出间距。撤掉中间一席不影响其他席，四席同架留两种尺寸的截图。本项只核验安全视图展示，不改变规则。先交付本地截图，确认后才发布。
 
-本地已完成，未发布。2～4 席的归属、间距、同面及单席失效检查通过，留存[四席桌面](../design-preview/mahjong-table/global-rack-four-1366.png)与[四席横屏](../design-preview/mahjong-table/global-rack-four-844.png)预览。[桌面预览](../design-preview/mahjong-table/global-rack-1366.png)与[触屏横屏预览](../design-preview/mahjong-table/global-rack-844.png)已核对。公开牌区 4 项浏览器测试、类型检查、构建、格式和改动文件 ESLint 检查通过。全仓 ESLint 在未改动的 `data/ai-benchmark` 脚本报告 53 项错误；工作区测试中规则核心 889 项通过，服务端 `room.test.ts` 的测试子进程异常退出，全量回归未通过。
+已随正式站第 14 版发布。2～4 席的归属、间距、同面及单席失效检查通过，留存[四席桌面](../design-preview/mahjong-table/global-rack-four-1366.png)与[四席横屏](../design-preview/mahjong-table/global-rack-four-844.png)预览。[桌面预览](../design-preview/mahjong-table/global-rack-1366.png)与[触屏横屏预览](../design-preview/mahjong-table/global-rack-844.png)已核对。[发布与验证记录](implementation-status.md#2026-12-09-全球架牌与余花正式站发布)。
 
 ## 2026-11-27 第二轮公开牌与旁家手牌接入
 
