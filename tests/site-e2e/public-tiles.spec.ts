@@ -254,8 +254,7 @@ test('necessary hand IDs still select and submit a real discard after a conceale
   });
   await page.goto('/');
   await page.getByRole('button', { name: '杠', exact: true }).click();
-  await page.locator('.hand').getByRole('button', { name: '东', exact: true }).last().click();
-  await page.getByRole('button', { name: '出牌', exact: true }).click();
+  await page.locator('.hand').getByRole('button', { name: '东', exact: true }).last().dblclick();
   await expect(page.locator('.tile.latest')).toHaveAttribute('data-face', '东');
   expect(room.tableEvents.some((event) => event.type === 'tile-discarded')).toBe(true);
   expect(room.match!.currentHand.players[0]!.melds[0]!.tiles.map((tile) => tile.id)).toEqual(

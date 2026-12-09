@@ -401,22 +401,11 @@ export function MahjongTable({
     <>
       <div className={status.title ? 'action-hint' : undefined} role="status">
         {status.title && turnBanner}
-        {selectedTile && enabled
-          ? `${selectedTile.label}已选 · 再点这张牌或按「出牌」`
-          : status.hint}
+        {selectedTile && enabled ? `${selectedTile.label}已选 · 再点这张牌出牌` : status.hint}
       </div>
       {selectedTile && enabled && (
         <button type="button" onClick={clearSelection}>
           取消选择
-        </button>
-      )}
-      {canDiscard && (
-        <button
-          className="primary discard-action"
-          disabled={!enabled || !selectedTile}
-          onClick={() => selectedTile && discard && act(discard)}
-        >
-          出牌
         </button>
       )}
     </>
@@ -674,6 +663,10 @@ export function MahjongTable({
               onPointerCancel={() => {
                 if (handPress.current) handPress.current.moved = true;
               }}
+              onKeyDown={(event) => {
+                if (event.repeat && (event.key === 'Enter' || event.key === ' '))
+                  event.preventDefault();
+              }}
             >
               {selfReveal ? (
                 <RevealedHand hand={selfReveal} />
@@ -688,13 +681,10 @@ export function MahjongTable({
                       selected={isSelected}
                       drawn={tile.id === drawn?.id}
                       onClick={(event) => {
-                        if (!choice || !enabled) return;
-                        if (event.detail === 0) {
-                          setSelected(choice.token);
-                        } else if (!handPress.current?.moved) {
-                          if (isSelected) act(choice);
-                          else setSelected(choice.token);
-                        }
+                        if (!choice || !enabled || (event.detail > 0 && handPress.current?.moved))
+                          return;
+                        if (isSelected) act(choice);
+                        else setSelected(choice.token);
                       }}
                       onHover={setHovered}
                       disabled={!enabled || !choice}

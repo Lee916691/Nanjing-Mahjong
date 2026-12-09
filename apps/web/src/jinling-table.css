@@ -707,6 +707,12 @@
     width: 230px;
   }
 
+  &:not(.table--duo) .self-open .owned-flowers {
+    /* Give the local flowers their own space below the upper seat's river. */
+    top: 24px;
+    left: 200px;
+  }
+
   .self-open .owned-melds {
     position: absolute;
     left: 64.5%;
@@ -900,16 +906,19 @@
   }
 
   .hand-area {
+    --hand-left: 234px;
+    --hand-right: 35px;
     position: absolute;
-    inset: auto 35px 14px 234px;
+    inset: auto var(--hand-right) 14px var(--hand-left);
     height: 86px;
   }
 
   .hand {
-    justify-content: flex-start;
+    justify-content: safe center;
     align-items: flex-end;
     gap: 5px;
-    padding: 0 4px 6px;
+    /* Center short hands on the table while keeping full hands clear of the badge. */
+    padding: 0 calc(4px + var(--hand-left) - var(--hand-right)) 6px 4px;
     overflow: visible;
   }
 
@@ -988,12 +997,6 @@
     border-color: #97a88a87;
   }
 
-  .action-bar .discard-action {
-    border-color: #f0d9a5;
-    background: linear-gradient(#eddbb0, #d4b77b);
-    color: #342e1e;
-  }
-
   .action-bar button:hover:not(:disabled) {
     filter: brightness(1.12);
   }
@@ -1047,6 +1050,10 @@
     min-height: 44px;
   }
 
+  .action-context .action-hint {
+    flex-grow: 0;
+  }
+
   .seal-row {
     zoom: calc(1 / var(--jinling-scale, 1) / var(--screen-scale, 1));
     display: flex;
@@ -1056,6 +1063,13 @@
     min-width: 0;
     height: calc(var(--seal-h) + 12px);
     outline: none;
+  }
+
+  .seal-row:has(.seal-options > button) {
+    /* Use the full hand's drawn tile as the alignment reference at every hand size. */
+    transform: translateX(
+      min(0px, calc(50% - 158px * var(--jinling-scale, 1) * var(--screen-scale, 1)))
+    );
   }
 
   .seal-options {

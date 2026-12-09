@@ -260,7 +260,7 @@ test('four viewpoints share lock direction and long names remain clear above a n
     await pages[1]!.screenshot({ path: info.outputPath('notification-desktop.png') });
     await pages[1]!.setViewportSize({ width: 390, height: 844 });
     const notice = pages[1]!.locator('.table-event-notice');
-    const action = pages[1]!.getByRole('button', { name: '出牌', exact: true });
+    const action = pages[1]!.locator('.action-bar');
     await expect(action).toBeVisible();
     const rectangles = await Promise.all([
       notice.boundingBox(),
@@ -272,7 +272,7 @@ test('four viewpoints share lock direction and long names remain clear above a n
     expect(await notice.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await pages[1]!.screenshot({ path: info.outputPath('notification-narrow.png') });
     await pages[1]!.locator('.hand button').last().click();
-    await expect(action).toBeEnabled();
+    await expect(pages[1]!.locator('.hand button').last()).toHaveAttribute('aria-pressed', 'true');
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }

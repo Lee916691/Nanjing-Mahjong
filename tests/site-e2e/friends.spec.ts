@@ -41,10 +41,7 @@ test('one browser can fill and resume a four-player room', async ({ page }, info
   const tile = page.locator('.hand .tile:not([disabled])').first();
   await expect(pass.or(tile).first()).toBeVisible({ timeout: 12_000 });
   if (await pass.isVisible()) await pass.click();
-  else {
-    await tile.click();
-    await page.getByRole('button', { name: '出牌', exact: true }).click();
-  }
+  else await tile.dblclick();
   await page.reload();
   await expect(page.getByLabel('麻将桌')).toBeVisible();
   await expect(page).toHaveURL(roomURL);
@@ -110,8 +107,7 @@ test('four friends can join, play, refresh, pause, and reconnect', async ({
         }
         const tile = page.locator('.hand .tile:not([disabled])').first();
         if (await tile.count()) {
-          await tile.click();
-          await page.getByRole('button', { name: '出牌', exact: true }).click();
+          await tile.dblclick();
           await expect(page.locator('.hand .selected')).toHaveCount(0);
           acted = true;
           break;

@@ -211,5 +211,5 @@ test('100 events show the latest twenty, scroll and long names fit desktop and n
     await toggle.click();
   }
   await page.locator('.hand button').last().click();
-  await expect(page.getByRole('button', { name: '出牌', exact: true })).toBeEnabled();
+  await expect(page.locator('.hand button').last()).toHaveAttribute('aria-pressed', 'true');
 });

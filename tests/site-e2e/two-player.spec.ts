@@ -61,8 +61,7 @@ test('two friends create a fixed two-seat room, play, refresh and resume', async
         }
         const tile = page.locator('.hand .tile:not([disabled])').first();
         if (await tile.count()) {
-          await tile.click();
-          await page.getByRole('button', { name: '出牌', exact: true }).click();
+          await tile.dblclick();
           break;
         }
       }

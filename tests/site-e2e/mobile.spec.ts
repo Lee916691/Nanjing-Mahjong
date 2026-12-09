@@ -322,7 +322,7 @@ for (const duo of [false, true]) {
       expect(size!.width / tableScale).toBeGreaterThanOrEqual(36 - 0.5);
       expect(size!.height / tableScale).toBeGreaterThanOrEqual(50 - 0.5);
       expect(await hand.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-      const action = await page.locator('.discard-action').boundingBox();
+      const action = await page.getByRole('button', { name: '杠', exact: true }).boundingBox();
       expect(action!.width / tableScale).toBeGreaterThanOrEqual(44 - 0.5);
       expect(action!.height / tableScale).toBeGreaterThanOrEqual(44 - 0.5);
       expect(action!.y + action!.height).toBeLessThanOrEqual(height! + 1);
@@ -365,8 +365,85 @@ for (const duo of [false, true]) {
     await page.setViewportSize({ width: 390, height: 844 });
     await expectSharedScreen(page);
     await page.locator('.hand .tile:enabled').first().tap();
-    await expect(page.locator('.discard-action')).toBeEnabled();
+    await expect(page.locator('.hand .selected')).toBeEnabled();
     await page.screenshot({ path: info.outputPath('portrait-rotated.png') });
+  });
+
+  test(`${duo ? 'two' : 'four'}-player hand centers after a concealed kong`, async ({
+    browser,
+    baseURL,
+    page,
+  }, info) => {
+    const desktop = await browser.newPage({ baseURL, viewport: { width: 1366, height: 768 } });
+    try {
+      await page.setViewportSize({ width: 844, height: 390 });
+      for (const surface of [desktop, page]) {
+        const { commands } = await mount(surface, denseRoom(duo));
+        const tiles = surface.locator('.hand .tile');
+        const stage = surface.locator('.table-stage');
+        const badge = surface.locator('.badge--0');
+        await expect(tiles).toHaveCount(14);
+        const fullFirst = (await tiles.first().boundingBox())!;
+        const fullLast = (await tiles.last().boundingBox())!;
+        const badgeBox = (await badge.boundingBox())!;
+        const stageBox = (await stage.boundingBox())!;
+        expect(fullFirst.x).toBeGreaterThanOrEqual(badgeBox.x + badgeBox.width);
+        expect(fullLast.x + fullLast.width).toBeLessThan(stageBox.x + stageBox.width);
+
+        const orientations = surface === desktop ? ['desktop'] : ['landscape', 'portrait'];
+        for (const orientation of orientations) {
+          const rotated = orientation === 'portrait';
+          if (rotated) {
+            await surface.setViewportSize({ width: 390, height: 844 });
+            await expectSharedScreen(surface);
+          }
+          const axis = rotated ? 'y' : 'x';
+          const size = rotated ? 'height' : 'width';
+          const row = surface.locator('.seal-row');
+          const drawn = surface.locator('.hand .drawn');
+          await expect
+            .poll(async () => {
+              const buttons = (await row.boundingBox())!;
+              const tile = (await drawn.boundingBox())!;
+              return Math.abs(buttons[axis] + buttons[size] / 2 - tile[axis] - tile[size] / 2);
+            })
+            .toBeLessThanOrEqual(1);
+          await surface.screenshot({ path: info.outputPath(`aligned-actions-${orientation}.png`) });
+        }
+        if (surface === page) await surface.setViewportSize({ width: 844, height: 390 });
+        await surface.getByRole('button', { name: '杠', exact: true }).click();
+        await surface.getByRole('button', { name: '一万', exact: true }).press('Enter');
+        await expect(tiles).toHaveCount(11);
+        await expect(tiles.last()).toHaveClass(/\bdrawn\b/);
+        await expect(surface.locator('.self-open [data-meld-kind="an-gang"]')).toHaveCount(1);
+
+        for (const orientation of orientations) {
+          const rotated = orientation === 'portrait';
+          if (rotated) {
+            await surface.setViewportSize({ width: 390, height: 844 });
+            await expectSharedScreen(surface);
+          }
+          const axis = rotated ? 'y' : 'x';
+          const size = rotated ? 'height' : 'width';
+          await expect
+            .poll(async () => {
+              const table = (await stage.boundingBox())!;
+              const first = (await tiles.first().boundingBox())!;
+              const last = (await tiles.last().boundingBox())!;
+              return Math.abs(
+                (first[axis] + last[axis] + last[size]) / 2 - (table[axis] + table[size] / 2),
+              );
+            })
+            .toBeLessThanOrEqual(1);
+          await surface.screenshot({ path: info.outputPath(`centered-hand-${orientation}.png`) });
+        }
+        await tiles.first().dblclick();
+        await expect(tiles).toHaveCount(10);
+        expect(commands).toHaveLength(2);
+      }
+    } finally {
+      await desktop.close();
+    }
   });
 
   test(`${duo ? 'two' : 'four'}-player touch confirmation uses the same physical tile and current action`, async ({
@@ -524,6 +601,84 @@ for (const duo of [false, true]) {
   });
 }
 
+test('own flowers stay clear of a crowded upper-seat rack', async ({
+  browser,
+  baseURL,
+  page,
+}, info) => {
+  const desktop = await browser.newPage({ baseURL, viewport: { width: 1366, height: 768 } });
+  try {
+    await page.setViewportSize({ width: 844, height: 390 });
+    for (const surface of [desktop, page]) {
+      const saved = denseRoom(false);
+      const hand = saved.match!.currentHand;
+      const flowers = hand.players.flatMap((player) => player.flowers);
+      const upperMelds = hand.players[1]!.melds.slice(0, 2);
+      const distributeFlowers = (ownCount: number) => {
+        hand.players = hand.players.map((player, seat) => ({
+          ...player,
+          flowers:
+            seat === 0 ? flowers.slice(0, ownCount) : seat === 3 ? flowers.slice(ownCount) : [],
+          melds: seat === 3 ? upperMelds : [],
+        }));
+      };
+      distributeFlowers(1);
+      const { room } = await mount(surface, saved);
+      const own = surface.locator('.self-open .flower-tiles .tile');
+      const upper = surface.locator('.station--3 .flower-tiles .tile');
+      for (const count of [1, 19]) {
+        if (count === 19) {
+          distributeFlowers(count);
+          room.revision++;
+        }
+        await expect(own).toHaveCount(count);
+        await expect(upper).toHaveCount(flowers.length - count);
+        for (const orientation of surface === desktop ? ['desktop'] : ['landscape', 'portrait']) {
+          const rotated = orientation === 'portrait';
+          if (surface === page) {
+            await surface.setViewportSize(
+              rotated ? { width: 390, height: 844 } : { width: 844, height: 390 },
+            );
+            await expectSharedScreen(surface);
+          }
+          const geometry = await own.evaluateAll((tiles, rotated) => {
+            const stage = tiles[0]!.closest('.table-stage')!;
+            const bounds = stage.getBoundingClientRect();
+            const neighbors = stage.querySelectorAll(
+              '.station--3 :is(.tile, .tile-back), .river--3, .river--0, .hand, .action-bar',
+            );
+            const flowerBoxes = tiles.map((tile) => tile.getBoundingClientRect());
+            const occupied = [...neighbors].map((node) => node.getBoundingClientRect());
+            return {
+              rows: new Set(flowerBoxes.map((box) => Math.round(rotated ? box.x : box.y))).size,
+              clear: flowerBoxes.every(
+                (box) =>
+                  box.left >= bounds.left &&
+                  box.right <= bounds.right &&
+                  box.top >= bounds.top &&
+                  box.bottom <= bounds.bottom &&
+                  occupied.every(
+                    (other) =>
+                      box.right <= other.left ||
+                      box.left >= other.right ||
+                      box.bottom <= other.top ||
+                      box.top >= other.bottom,
+                  ),
+              ),
+            };
+          }, rotated);
+          expect(geometry).toEqual({ rows: count === 1 ? 1 : 2, clear: true });
+          await surface.screenshot({
+            path: info.outputPath(`flowers-${count}-${orientation}.png`),
+          });
+        }
+      }
+    }
+  } finally {
+    await desktop.close();
+  }
+});
+
 for (const [first, second] of [
   ['an-gang', 'bu-gang'],
   ['bu-gang', 'an-gang'],
@@ -582,7 +737,7 @@ for (const [first, second] of [
     await page.screenshot({ path: info.outputPath('kong-targets.png') });
     await back.tap();
     await expect(gang).toBeVisible();
-    await expect(page.getByRole('button', { name: '出牌', exact: true })).toBeVisible();
+    await expect(page.locator('.hand button').first()).toBeEnabled();
     await gang.tap();
     room.epoch++;
     room.revision++;
@@ -641,28 +796,39 @@ test('two-player kong picker restores hu and leaves the table geometry fixed', a
   expect(await geometry()).toEqual(initial);
 });
 
-test('desktop double-click discards once and repeated keyboard selection does not discard', async ({
-  browser,
-}) => {
-  const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
-  try {
-    const page = await context.newPage();
-    const { commands } = await mount(page, denseRoom(false));
-    const first = page.locator('.hand button').first();
-    await first.focus();
-    await page.keyboard.press('Enter');
-    await page.keyboard.press('Enter');
-    expect(commands).toHaveLength(0);
-    await expect(first).toHaveAttribute('aria-pressed', 'true');
-    await page.keyboard.press('Escape');
-    await expect(first).toHaveAttribute('aria-pressed', 'false');
-    const tile = (await first.boundingBox())!;
-    await page.mouse.dblclick(tile.x + tile.width / 2, tile.y + tile.height / 2);
-    await expect.poll(() => commands.length).toBe(1);
-  } finally {
-    await context.close();
-  }
-});
+for (const input of ['mouse', 'Enter', 'Space']) {
+  test(`desktop ${input} confirmation discards once on the same tile`, async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+    try {
+      const page = await context.newPage();
+      const { commands } = await mount(page, denseRoom(false));
+      const first = page.locator('.hand button').first();
+      const discard = page.getByRole('button', { name: '出牌', exact: true });
+      await expect(discard).toHaveCount(0);
+      await first.focus();
+      await page.keyboard.down('Enter');
+      await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+      expect(commands).toHaveLength(0);
+      await expect(first).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('.action-hint')).toContainText('再点这张牌出牌');
+      await expect(discard).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(first).toHaveAttribute('aria-pressed', 'false');
+      if (input === 'mouse') {
+        await first.dblclick();
+      } else {
+        await page.keyboard.press(input);
+        await expect(first).toHaveAttribute('aria-pressed', 'true');
+        expect(commands).toHaveLength(0);
+        await page.keyboard.press(input);
+      }
+      await expect.poll(() => commands.length).toBe(1);
+    } finally {
+      await context.close();
+    }
+  });
+}
 
 test('peng, gang and hu stand out together on desktop and the smallest phone', async ({
   browser,
@@ -751,6 +917,11 @@ test('peng, gang and hu stand out together on desktop and the smallest phone', a
         await surface.mouse.click(x, y);
       }
       await expect(seals).toHaveCount(4);
+      const barBox = (await bar.boundingBox())!;
+      const lastBox = boxes.at(-1)!;
+      const rowEnd = rotated ? lastBox.y + lastBox.height : lastBox.x + lastBox.width;
+      const barEnd = rotated ? barBox.y + barBox.height : barBox.x + barBox.width;
+      expect(rowEnd).toBeLessThanOrEqual(barEnd + 1);
       await surface.screenshot({ path: info.outputPath(name + '.png') });
     }
     const ming = page.getByRole('button', { name: '杠', exact: true });
@@ -983,7 +1154,7 @@ test('fullscreen rejection, small viewports and finished rooms remain usable', a
   await page.setViewportSize({ width: 560, height: 280 });
   await expectSharedScreen(page);
   await page.locator('.hand .tile:enabled').first().click();
-  await expect(page.locator('.discard-action')).toBeEnabled();
+  await expect(page.locator('.hand .selected')).toBeEnabled();
   await page.getByRole('button', { name: '房间选项', exact: true }).click();
   await expect(page.getByRole('button', { name: '返回牌桌', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '查看结算明细', exact: true }).click();
@@ -1074,8 +1245,7 @@ test('native fullscreen owns its safe area and exiting preserves the selected ti
   await page.screenshot({ path: info.outputPath('phone-fullscreen.png') });
   await page.getByRole('button', { name: '退出全屏', exact: true }).tap();
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
-  await expect(page.locator('.hand .selected')).toHaveCount(1);
-  await expect(page.locator('.discard-action')).toBeEnabled();
+  await expect(page.locator('.hand .selected')).toBeEnabled();
   await page.getByRole('button', { name: '全屏', exact: true }).tap();
   await expect
     .poll(() => page.evaluate(() => document.fullscreenElement?.matches('.app-viewport')))
@@ -1109,7 +1279,7 @@ test('phones without the optional visual viewport API still render and rotate', 
   await page.setViewportSize({ width: 667, height: 375 });
   await expectSharedScreen(page);
   await page.locator('.hand .tile:enabled').first().tap();
-  await expect(page.locator('.discard-action')).toBeEnabled();
+  await expect(page.locator('.hand .selected')).toBeEnabled();
 });
 
 test('authoritative tile removal and a new hand clear stale phone selections', async ({ page }) => {
@@ -1126,10 +1296,8 @@ test('authoritative tile removal and a new hand clear stale phone selections', a
   room.revision++;
   await expect(page.locator('.hand .tile')).toHaveCount(11);
   await expect(page.locator('.hand .selected')).toHaveCount(0);
-  const discard = page.locator('.discard-action');
-  await expect(discard).toBeDisabled();
   await page.locator('.hand .tile:enabled').first().tap();
-  await expect(discard).toBeEnabled();
+  await expect(page.locator('.hand .selected')).toBeEnabled();
   room.match!.currentHandIndex++;
   room.revision++;
   await expect(page.getByRole('heading', { name: '第 2 手' })).toBeVisible();

@@ -37,8 +37,7 @@ test('four friends can join, play, refresh, pause, and reconnect', async ({
         }
         const tile = page.locator('.hand .tile:not([disabled])').first();
         if (await tile.count()) {
-          await tile.click();
-          await page.getByRole('button', { name: '出牌', exact: true }).click();
+          await tile.dblclick();
           await expect(page.locator('.hand .selected')).toHaveCount(0);
           acted = true;
           break;
