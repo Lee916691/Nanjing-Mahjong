@@ -161,6 +161,7 @@ export interface RoomView {
   dealer: number;
   current: number | null;
   remaining: number;
+  remainingFlowers?: number;
   phase: string;
   /** Public trigger only; never includes responder identities or private choices. */
   responseWindow?: { source: 'discard' | 'bu-gang'; actorSeat: number };

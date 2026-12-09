@@ -695,19 +695,6 @@ button.tile.selected:hover {
 .self-open .meld-zone {
   min-height: 40px;
 }
-.rack-marker {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  border-left: 1px solid #ccb98955;
-  padding-left: 7px;
-  margin-bottom: 4px;
-}
-.rack-marker > span {
-  font-size: 8px;
-  color: #d7caa0;
-  writing-mode: vertical-rl;
-}
 .river {
   position: absolute;
   width: 170px;

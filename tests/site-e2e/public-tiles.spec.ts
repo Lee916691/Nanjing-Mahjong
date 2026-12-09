@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { RoomCommand, RoomEvent } from '@nanjing-mahjong/shared-types';
-import { anGangRoom, eventRoom } from '../../apps/server/test/event-fixture';
+import { anGangRoom, buGangRoom, eventRoom } from '../../apps/server/test/event-fixture';
 import { restoreRoomRules, view } from '../../apps/server/src/table';
 import { execute } from '../../cloud/commands';
 
@@ -261,4 +261,142 @@ test('necessary hand IDs still select and submit a real discard after a conceale
   expect(room.match!.currentHand.players[0]!.melds[0]!.tiles.map((tile) => tile.id)).toEqual(
     [1, 2, 3, 4].map((copy) => `wan-1-${copy}`),
   );
+});
+
+test.describe('global rack preview', () => {
+  test.use({ hasTouch: true });
+  test('global racks share the table center and clear with the public view', async ({
+    page,
+  }, info) => {
+    const state = view(buGangRoom(), 'p1', new Set(['p0', 'p1', 'p2', 'p3']), 'rack-preview');
+    const owner = state.players[0]!;
+    owner.handCount = 1;
+    owner.melds.push(
+      ...['2条', '4万', '8筒'].map((label, i) => ({
+        kind: 'peng',
+        fromSeat: i + 1,
+        claimedTileIndex: 0,
+        tiles: Array.from({ length: 3 }, () => ({ family: ['tiao', 'wan', 'tong'][i]!, label })),
+      })),
+    );
+    state.remaining = 42;
+    state.remainingFlowers = 12;
+    state.players.forEach((player, seat) => {
+      if (player)
+        player.discards = ['9万', '3条', '1筒', '东', '8万'].map((label, i) => ({
+          id: `discard-${seat}-${i}`,
+          family: ['wan', 'tiao', 'tong', 'wind', 'wan'][i]!,
+          label,
+        }));
+    });
+    await page.route('**/api/**', (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/api/session') return route.fulfill({ json: { roomId: state.id } });
+      if (path === '/api/stream') return route.fulfill({ status: 404, json: {} });
+      return route.fulfill({ json: { state } });
+    });
+    await page.goto('/');
+    const center = page.locator('.table-center');
+    const racks = center.getByRole('group', { name: '全球架牌', exact: true });
+    await expect(center).toBeVisible();
+    await expect(racks).toHaveCount(0);
+    const flowers = center.locator('.remaining-flowers');
+    await expect(flowers).toHaveText('余花 12');
+    await page.screenshot({
+      path: info.outputPath('remaining-flowers.png'),
+      animations: 'disabled',
+    });
+    const faces = [
+      { family: 'wan', label: '5万' },
+      { family: 'tong', label: '7筒' },
+      { family: 'wind', label: '北' },
+      { family: 'wan', label: '5万' },
+    ];
+    const seats = ['东位', '南位', '西位', '北位'];
+    const entries = racks.locator('.rack-faces > span');
+    for (const [seat, face] of faces.entries()) {
+      const player = state.players[seat]!;
+      player.rack = face;
+      if (seat > 0) {
+        player.handCount = 1;
+        if (player.hand) player.hand = player.hand.slice(0, 1);
+        player.melds = ['wan', 'tong', 'tiao', 'wind'].map((family, i) => ({
+          kind: 'peng',
+          fromSeat: (seat + 1 + (i % 3)) % 4,
+          claimedTileIndex: 0,
+          tiles: Array.from({ length: 3 }, () => ({
+            family,
+            label:
+              family === 'wind'
+                ? seats[seat]![0]!
+                : `${[1, 3, 6][seat - 1]}${['万', '筒', '条'][i]}`,
+          })),
+        }));
+      }
+      state.revision++;
+      await expect(flowers).toHaveText('余花 12');
+      await expect(entries).toHaveText(seats.slice(0, seat + 1));
+      for (let i = 0; i <= seat; i++) {
+        await expect(entries.nth(i).getByRole('img')).toHaveAccessibleName(faces[i]!.label);
+      }
+      for (const [width, height] of [
+        [1366, 768],
+        [844, 390],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        await expect
+          .poll(() =>
+            center.evaluate((node) => {
+              const rect = node.getBoundingClientRect();
+              const items = [...node.querySelectorAll('.rack-faces > span')].map((e) =>
+                e.getBoundingClientRect(),
+              );
+              const box = (selector: string) =>
+                node.querySelector(selector)!.getBoundingClientRect();
+              return (
+                box('.jinling-wind--2').bottom < box('.global-racks strong').top &&
+                box('.remaining-tiles').bottom < box('.jinling-wind--0').top &&
+                items.every(
+                  (r, i) =>
+                    r.left >= rect.left &&
+                    r.right <= rect.right &&
+                    r.top >= rect.top &&
+                    r.bottom <= rect.bottom &&
+                    (!i || items[i - 1]!.right <= r.left),
+                ) &&
+                [...node.closest('.table-stage')!.querySelectorAll('.river')].every((river) => {
+                  const r = river.getBoundingClientRect();
+                  return (
+                    r.right <= rect.left ||
+                    r.left >= rect.right ||
+                    r.bottom <= rect.top ||
+                    r.top >= rect.bottom
+                  );
+                })
+              );
+            }),
+          )
+          .toBe(true);
+        if (seat === 0 || seat === 3)
+          await page.screenshot({
+            path: info.outputPath(`global-rack-${seat === 3 ? 'four-' : ''}${width}.png`),
+            animations: 'disabled',
+          });
+      }
+    }
+    delete state.players[1]!.rack;
+    state.revision++;
+    await expect(entries).toHaveText(['东位', '西位', '北位']);
+    await expect(racks.getByRole('img', { name: '5万' })).toHaveCount(2);
+    for (const player of state.players) if (player) delete player.rack;
+    state.revision++;
+    await expect(racks).toHaveCount(0);
+    state.remainingFlowers = 0;
+    state.revision++;
+    await expect(flowers).toHaveText('余花 0');
+    delete state.remainingFlowers;
+    state.revision++;
+    await expect(flowers).toHaveCount(0);
+    await expect(center.locator('.remaining-tiles')).toContainText('42');
+  });
 });

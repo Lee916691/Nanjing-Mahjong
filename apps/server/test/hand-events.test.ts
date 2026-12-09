@@ -26,6 +26,26 @@ describe('authoritative hand events: base actions', () => {
     expect(restored).toEqual(saved);
   });
 
+  it.each([
+    ['wan-1-1', 2, 2],
+    ['flower-red-center-1', 3, 1],
+  ] as const)('counts only flowers still in the wall after drawing %s', (head, before, after) => {
+    const room = eventRoom({
+      turnStage: 'waiting-for-draw',
+      pendingAction: { type: 'draw', playerIndex: 0, seat: 'east' },
+      wall: [head, 'flower-plum-1', 'wan-9-1', 'flower-orchid-1'].map(eventTile),
+    });
+    const online = new Set(['p0', 'p1', 'p2', 'p3']);
+    expect(view(room, 'p0', online, 'secret').remainingFlowers).toBe(before);
+    apply(room, { type: 'DRAW_TILE' });
+    for (const session of online) {
+      const state = view(room, session, online, 'secret');
+      expect(state.remainingFlowers).toBe(after);
+      expect(state).not.toHaveProperty('wall');
+      expect(JSON.stringify(state)).not.toContain('flower-plum-1');
+    }
+  });
+
   it('records head draw and consecutive tail flowers in actual order without hidden tiles', () => {
     const room = eventRoom({
       turnStage: 'waiting-for-draw',

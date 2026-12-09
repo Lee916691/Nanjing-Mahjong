@@ -130,12 +130,6 @@ function PlayerOpen({
           </div>
         </div>
       )}
-      {player.rack && (
-        <div className="rack-marker">
-          <span>架牌</span>
-          <MahjongTile tile={player.rack} small />
-        </div>
-      )}
     </div>
   );
 }
@@ -328,6 +322,9 @@ export function MahjongTable({
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
+  const racks = room.players.flatMap((player) =>
+    player?.rack ? [{ seat: player.seat, tile: player.rack }] : [],
+  );
   const round = Math.ceil(room.effectiveTurn / room.players.length);
   const [selected, setSelected] = useState('');
   const [hovered, setHovered] = useState<string | null>(null);
@@ -620,7 +617,25 @@ export function MahjongTable({
                 {duo ? (relative === 0 ? '你' : '对手') : winds[(room.self + relative) % 4]}
               </span>
             ))}
-            <h2 className="table-hand-label">第 {room.hand} 手</h2>
+            {racks.length > 0 && (
+              <div className="global-racks" role="group" aria-label="全球架牌">
+                <strong>全球架牌</strong>
+                <div className="rack-faces">
+                  {racks.map(({ seat, tile }) => (
+                    <span key={seat}>
+                      {duo ? (seat === room.self ? '你' : '对手') : `${winds[seat]}位`}
+                      <MahjongTile tile={tile} small />
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="table-hand-info">
+              <h2 className="table-hand-label">第 {room.hand} 手</h2>
+              {room.remainingFlowers !== undefined && (
+                <small className="remaining-flowers">余花 {room.remainingFlowers}</small>
+              )}
+            </div>
             <strong className="remaining-tiles">
               {room.remaining}
               <small>余牌</small>

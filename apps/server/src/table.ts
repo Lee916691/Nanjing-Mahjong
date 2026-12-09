@@ -17,6 +17,7 @@ import {
   getAvailableDiHuDecision,
   explainNanjingScore,
   getRuleSet,
+  isFlowerTile,
   isRuleSetId,
   isValidHandResult,
   isValidPendingHuScoringEvent,
@@ -1645,6 +1646,7 @@ export function view(
         ? null
         : (game?.currentPlayerIndex ?? null),
     remaining: game?.wall.length ?? 0,
+    ...(game && { remainingFlowers: game.wall.filter(isFlowerTile).length }),
     phase: game?.turnStage ?? 'waiting',
     ...(game?.turnStage === 'waiting-for-reaction' &&
     game.reactionWindow &&

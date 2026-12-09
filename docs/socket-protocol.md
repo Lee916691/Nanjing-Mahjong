@@ -28,6 +28,8 @@ Retry an unacknowledged command with the same commandId. A committed receipt is 
 
 room:state is a complete per-player RoomView. Only the recipient gets hand and action choices. Tile walls, hidden hands, listening sets, private response queues, session identifiers and internal results never cross the boundary.
 
+When a hand exists, `RoomView.remainingFlowers` is the number of physical flower tiles still in its wall, including the dragons. Only the count is public, never the wall contents or order. Clients omit the label for older views without the field; zero is a known count.
+
 During the discard phase, an optional `PlayerGameView.hasDrawnTile: true` indicates that an opponent has a newly drawn ordinary tile, including after a replacement draw. The flag is absent after initial dealing, after a claim without a draw, and outside the discard phase. It separates one card back in the UI. The tile identifier remains private in `drawnTileId`. Clients treat a missing flag as a single regular row of backs.
 
 The shared table event `special-rule-confirmed` can carry `rule: 'three-pure'` in both room modes. The server emits it when the third same-category meld is confirmed and publishes only the event identifiers, hand, rule, and seat. See the [table feedback design](table-feedback-design.md#5-数据流兼容和错误处理).

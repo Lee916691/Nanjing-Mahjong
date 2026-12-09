@@ -713,12 +713,6 @@
     width: 34%;
   }
 
-  .self-open .rack-marker {
-    position: absolute;
-    left: 255px;
-    top: 15px;
-  }
-
   .table-center {
     position: absolute;
     inset: auto;
@@ -756,6 +750,14 @@
       serif;
   }
 
+  .table-hand-info {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    white-space: nowrap;
+  }
+
+  .remaining-flowers,
   .remaining-tiles small,
   .table-hand-label {
     margin: 0;
@@ -804,6 +806,84 @@
     white-space: nowrap;
     color: #d8d7be;
     font: 12px/15px system-ui;
+  }
+
+  .table-center:has(.global-racks) {
+    left: 50%;
+    translate: -50% 0;
+    width: 250px;
+    flex-flow: row wrap;
+    align-content: center;
+    gap: 3px 8px;
+    padding: 12px 22px;
+    border-radius: 16px;
+    background: linear-gradient(145deg, #304f3e, #1b362b);
+    pointer-events: none;
+
+    .remaining-tiles {
+      order: 0;
+      flex-direction: row-reverse;
+      align-items: baseline;
+      gap: 3px;
+      font-size: 16px;
+    }
+  }
+
+  .table-center:has(.rack-faces > :nth-child(2)) {
+    :is(.jinling-wind--2, .jinling-wind--0) {
+      padding-inline: 3px;
+      background: #294635;
+    }
+    .jinling-wind--2 {
+      top: -4px;
+    }
+    .jinling-wind--0 {
+      bottom: -4px;
+    }
+    .rack-faces {
+      margin-block: 1px;
+    }
+  }
+
+  .global-racks {
+    flex: 0 0 100%;
+    color: #ffe2a5;
+    font: bold 20px/1.2 var(--table-serif);
+  }
+
+  .rack-faces,
+  .rack-faces > span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+
+  .rack-faces {
+    --mini-w: 32px;
+    --mini-h: 44px;
+    margin: 3px 0;
+    gap: 9px;
+    color: #efe5c9;
+    font: 15px/1 system-ui;
+  }
+
+  .global-racks:has(.rack-faces > :only-child) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    font-size: 22px;
+  }
+
+  .rack-faces:has(> :nth-child(3)) {
+    gap: 4px;
+
+    > span {
+      display: grid;
+      grid-template-columns: 1em 32px;
+      gap: 2px;
+    }
   }
 
   .last-discard-note {
