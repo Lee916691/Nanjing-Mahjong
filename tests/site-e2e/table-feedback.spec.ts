@@ -263,9 +263,14 @@ test('ordered audio and visual IDs survive duplicate/stale views and history rem
   const { room, publish, control } = await mount(page);
   await selectSound(page, '晓晓');
   const old = view(room, 'p0', new Set(['p0', 'p1', 'p2', 'p3']), room.secret);
+  room.match!.currentHand.players[0]!.melds.push({
+    id: 'meld-2',
+    type: 'an-gang',
+    tiles: [1, 2, 3, 4].map((copy) => ordinary(`wan-8-${copy}`)),
+  });
   publish([
     peng,
-    { type: 'an-gang', hand: 1, seat: 0, tile: peng.tile },
+    { type: 'an-gang', hand: 1, seat: 0, tile: { family: 'wan', label: '8万' } },
     { type: 'special-rule-confirmed', hand: 1, rule: 'three-pure', seat: 1 },
     { type: 'special-rule-confirmed', hand: 1, rule: 'flower-kong', seat: 0 },
     {
