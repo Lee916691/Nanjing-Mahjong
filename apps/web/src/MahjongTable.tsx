@@ -36,7 +36,9 @@ function Meld({
   seat,
   matching,
   playerCount = 4,
+  feedback,
 }: {
+  feedback?: TableFeedback;
   meld: PlayerGameView['melds'][number];
   seat: number;
   matching: string | null;
@@ -64,6 +66,7 @@ function Meld({
   return (
     <div
       className="meld"
+      data-feedback-id={feedback?.id}
       data-meld-kind={meld.kind}
       data-source={calls ? from : undefined}
       aria-label={
@@ -72,17 +75,23 @@ function Meld({
           : `${meldNames[meld.kind] ?? meld.kind}${source ? `，来自${source}` : ''}`
       }
     >
-      {from === 1 && upgradeSlot}
-      {content.map(({ tile, called }, index) => (
-        <span className={called ? 'meld-slot called' : 'meld-slot'} key={index}>
-          {meld.kind === 'an-gang' && (index === 0 || index === content.length - 1) ? (
-            <span className="tile-back" role="img" aria-label="牌背" />
-          ) : (
-            <MahjongTile tile={tile} small highlight={matching === tile.label} />
-          )}
-        </span>
-      ))}
-      {from !== 1 && upgradeSlot}
+      {from === 1 && !upgrade && upgradeSlot}
+      <div
+        className={`meld-visible${feedback ? ' meld-arrival feedback-target' : ''}${feedback?.meldKind === 'peng' ? ' peng-arrival' : ''}`}
+      >
+        {from === 1 && upgrade && upgradeSlot}
+        {content.map(({ tile, called }, index) => (
+          <span className={called ? 'meld-slot called' : 'meld-slot'} key={index}>
+            {meld.kind === 'an-gang' && (index === 0 || index === content.length - 1) ? (
+              <span className="tile-back" role="img" aria-label="牌背" />
+            ) : (
+              <MahjongTile tile={tile} small highlight={matching === tile.label} />
+            )}
+          </span>
+        ))}
+        {from !== 1 && upgrade && upgradeSlot}
+      </div>
+      {from !== 1 && !upgrade && upgradeSlot}
     </div>
   );
 }
@@ -97,6 +106,7 @@ function PlayerOpen({
   feedback?: TableFeedback;
   playerCount?: number;
 }) {
+  const cue = feedback?.kind === 'meld' && feedback.seat === player.seat ? feedback : undefined;
   return (
     <div className="player-open" aria-label={`${player.name}的公开牌区`}>
       {player.flowers.length > 0 && (
@@ -112,15 +122,11 @@ function PlayerOpen({
       )}
       {player.melds.length > 0 && (
         <div className="owned-melds">
-          <div
-            className={`meld-zone ${feedback?.kind === 'meld' && feedback.seat === player.seat ? 'feedback-target' : ''}`}
-            data-feedback-id={
-              feedback?.kind === 'meld' && feedback.seat === player.seat ? feedback.id : undefined
-            }
-          >
+          <div className="meld-zone">
             {player.melds.map((meld, i) => (
               <Meld
                 key={i}
+                feedback={cue?.meldIndex === i && cue.meldKind === meld.kind ? cue : undefined}
                 meld={meld}
                 seat={player.seat}
                 matching={matching}
@@ -394,14 +400,13 @@ export function MahjongTable({
   const turnBanner = (
     <div className={`turn-banner ${canDiscard && enabled ? 'your-turn' : ''}`}>
       <i />
-      {status.title}
+      <span title={status.title}>{status.title}</span>
     </div>
   );
   const actionContext = (
     <>
       <div className={status.title ? 'action-hint' : undefined} role="status">
         {status.title && turnBanner}
-        {selectedTile && enabled ? `${selectedTile.label}已选 · 再点这张牌出牌` : status.hint}
       </div>
       {selectedTile && enabled && (
         <button type="button" onClick={clearSelection}>
@@ -507,7 +512,13 @@ export function MahjongTable({
               const robSource =
                 room.responseWindow?.source === 'bu-gang' && room.responseWindow.actorSeat === seat;
               const count = player.discards.length;
-              const columns = duo ? 16 : count <= 24 ? 8 : count <= 30 ? 10 : 12;
+              const origin = currentFeedback?.fromRiver;
+              const showOrigin =
+                origin?.seat === seat &&
+                origin.count === count &&
+                origin.revision === room.revision;
+              const layoutCount = count + Number(showOrigin);
+              const columns = duo ? 16 : layoutCount <= 24 ? 8 : layoutCount <= 30 ? 10 : 12;
               return (
                 <div
                   key={seat}
@@ -562,7 +573,7 @@ export function MahjongTable({
                       style={
                         {
                           '--columns': columns,
-                          '--rows': Math.max(3, Math.ceil(count / columns)),
+                          '--rows': Math.max(3, Math.ceil(layoutCount / columns)),
                         } as CSSProperties
                       }
                     >
@@ -582,6 +593,13 @@ export function MahjongTable({
                           }
                         />
                       ))}
+                      {showOrigin && (
+                        <span
+                          key={`origin-${currentFeedback?.id}`}
+                          aria-hidden="true"
+                          className="peng-origin"
+                        />
+                      )}
                     </div>
                   </div>
                 </div>

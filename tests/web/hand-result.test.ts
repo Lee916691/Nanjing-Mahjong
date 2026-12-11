@@ -43,6 +43,9 @@ describe('hand result summary and snapshots', () => {
     for (const seat of winners)
       expect(summary(html)).toContain(`<strong class="result-winner-name">玩家${seat}</strong>`);
     const settled = room.tableEvents.find((event) => event.type === 'hand-settled')!;
+    const net = settled.changes.find((change) => change.seat === room.self)!.delta;
+    expect(html).toContain(`你本手 ${net > 0 ? '+' : ''}${net} 分`);
+    expect(html.indexOf('你本手')).toBeLessThan(html.indexOf('本手分差与累计分'));
     for (const { seat, delta } of settled.changes) {
       const card = html.match(new RegExp(`<div data-seat="${seat}"[^>]*>(.*?)</div>`))![1]!;
       expect(card).toContain('本手变化');
@@ -110,8 +113,9 @@ describe('hand result summary and snapshots', () => {
       delete score.winningHand;
     });
     const html = render(room);
+    expect(summary(html)).toContain('你本手净分未提供');
     expect(summary(html)).toContain('当前快照未提供胡牌玩家或方式');
-    expect(summary(html).match(/未提供<\/strong>/g)).toHaveLength(4);
+    expect(summary(html).match(/>未提供<\/strong>/g)).toHaveLength(4);
     expect(html).toContain('本条记录仅保存了付款金额');
     expect(html).not.toContain('score-equation');
     for (const payment of room.scores[0]!.transfers)
@@ -159,7 +163,7 @@ describe('hand result summary and snapshots', () => {
     expect(html).toContain('0 分（无变化）');
     expect(html).toContain('累计分：未提供');
     expect(html).toContain('当前快照未提供计分明细');
-    expect(html.match(/未提供<\/strong>/g)).toHaveLength(3);
+    expect(html.match(/>未提供<\/strong>/g)).toHaveLength(3);
   });
 
   it('ignores earlier hand facts and preserves an otherwise unsupported result verbatim', () => {

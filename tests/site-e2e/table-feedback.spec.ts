@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { RoomCommand, RoomEvent, RoomView } from '@nanjing-mahjong/shared-types';
 import { advance, appendTableEvents, apply, view } from '../../apps/server/src/table';
-import { buGangRoom, specialRuleRoom } from '../../apps/server/test/event-fixture';
+import { buGangRoom, ordinary, specialRuleRoom } from '../../apps/server/test/event-fixture';
 import { completeTwoPlayerWin, twoPlayerRoom } from '../../apps/server/test/two-player-fixture';
 import { execute } from '../../cloud/commands';
 import { settlementRoom } from '../web/hand-result-fixture';
@@ -104,6 +104,40 @@ const peng = {
 const played = (page: Page) => page.evaluate(() => window.feedbackTest.played);
 const targets = (page: Page) => page.evaluate(() => window.feedbackTest.targets);
 
+async function expectMeldOutline(page: Page, kind: 'peng' | 'bu-gang', count: number) {
+  const tiles = page.locator(`.meld[data-meld-kind="${kind}"] .meld-visible.feedback-target`);
+  await expect(tiles).toHaveCount(1);
+  const geometry = await tiles.evaluate((outline) => {
+    const bounds = outline.getBoundingClientRect();
+    const slots = [...outline.querySelectorAll('.meld-slot')];
+    const visible = slots.map((slot) => slot.getBoundingClientRect());
+    const empty = outline
+      .parentElement!.querySelector('.meld-extra[aria-hidden="true"]')
+      ?.getBoundingClientRect();
+    return {
+      count: slots.length,
+      fits:
+        bounds.left === Math.min(...visible.map((slot) => slot.left)) &&
+        bounds.right === Math.max(...visible.map((slot) => slot.right)) &&
+        bounds.top === Math.min(...visible.map((slot) => slot.top)) &&
+        bounds.bottom === Math.max(...visible.map((slot) => slot.bottom)),
+      excludesEmpty: empty
+        ? empty.right <= bounds.left ||
+          empty.left >= bounds.right ||
+          empty.bottom <= bounds.top ||
+          empty.top >= bounds.bottom
+        : undefined,
+      outline: getComputedStyle(outline).outlineStyle,
+    };
+  });
+  expect(geometry).toEqual({
+    count,
+    fits: true,
+    excludesEmpty: kind === 'peng' ? true : undefined,
+    outline: 'solid',
+  });
+}
+
 const soundSettings = (page: Page) => page.getByRole('button', { name: '音效设置' });
 const soundOption = (page: Page, name: '晓晓' | '学姐' | '静音') =>
   page.getByRole('button', { name, exact: true });
@@ -111,6 +145,58 @@ async function selectSound(page: Page, name: '晓晓' | '学姐' | '静音') {
   await soundSettings(page).click();
   await soundOption(page, name).click();
 }
+
+test('a confirmed peng marks its vacated slot and exact meld without restoring a playable tile', async ({
+  page,
+}, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const { room, control, online, commands, publish } = await mount(page);
+  const before = view(room, 'p0', online, room.secret);
+  before.revision = ++room.revision;
+  before.players[0]!.melds = [];
+  before.players[2]!.discards = [{ ...peng.tile, id: 'visible-claim' }];
+  control.snapshot = before;
+  const grid = page.locator('[data-seat="2"].seat-region .discard-grid');
+  const discard = grid.locator('.tile');
+  await expect(discard).toHaveCount(1);
+  const original = await discard.boundingBox();
+  publish([peng]);
+  control.snapshot = null;
+  const origin = grid.locator('.peng-origin');
+  await expect(origin).toBeVisible();
+  const spot = (await origin.boundingBox())!;
+  expect(spot.x).toBeCloseTo(original!.x, 0);
+  expect(spot.y).toBeCloseTo(original!.y, 0);
+  await expect(discard).toHaveCount(0);
+  await expect(page.locator('.seat-region[data-seat="0"] .meld-visible.peng-arrival')).toHaveCount(
+    1,
+  );
+  await expect(origin).toHaveCSS('pointer-events', 'none');
+  await expect(origin).toHaveCSS('animation-name', 'none');
+  await expectMeldOutline(page, 'peng', 3);
+  await page.screenshot({ path: info.outputPath('peng-source-and-meld.png') });
+  expect(commands).toHaveLength(0);
+  await page.reload();
+  await expect(page.locator('.seat-region[data-seat="0"] .meld')).toBeVisible();
+  await expect(page.locator('.peng-origin, .peng-arrival')).toHaveCount(0);
+});
+
+test('a confirmed added kong outlines only the four occupied slots', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const { room, publish } = await mount(page);
+  const player = room.match!.currentHand.players[0]!;
+  const existing = player.melds[0]!;
+  if (existing.type !== 'peng') throw new Error('Expected an exposed triplet');
+  player.melds[0] = {
+    ...existing,
+    type: 'bu-gang',
+    tiles: [...existing.tiles, ordinary('wan-7-4')],
+  };
+  player.hand = [];
+  publish([{ ...peng, type: 'bu-gang' }]);
+  await expectMeldOutline(page, 'bu-gang', 4);
+  await expect(page.locator('.meld-zone.feedback-target')).toHaveCount(0);
+});
 
 test('chooses and persists both voices and mute without replaying queued or historical events', async ({
   page,
@@ -121,7 +207,7 @@ test('chooses and persists both voices and mute without replaying queued or hist
   await soundOption(page, '静音').click();
   await expect(soundSettings(page)).toBeFocused();
   publish([peng]);
-  await expect(page.locator('.meld-zone[data-feedback-id]')).toHaveCount(1);
+  await expect(page.locator('.meld[data-feedback-id]')).toHaveCount(1);
   expect(await played(page)).toEqual([]);
 
   await selectSound(page, '晓晓');
@@ -429,11 +515,11 @@ test('reduced motion removes transitions and canceled effects cannot block the n
     content: '.feedback-target { transition-duration: 10s; }',
   });
   publish([peng]);
-  const meld = page.locator('.meld-zone[data-feedback-id]');
+  const meld = page.locator('.meld[data-feedback-id]');
   await expect(meld).toHaveCount(1);
   expect(
     await meld.evaluate((node) => {
-      const animations = node.getAnimations();
+      const animations = node.getAnimations({ subtree: true });
       animations.forEach((animation) => animation.cancel());
       return animations.length;
     }),

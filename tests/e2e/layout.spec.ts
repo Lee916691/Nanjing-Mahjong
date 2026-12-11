@@ -189,7 +189,7 @@ test('four-sided table stays readable with full rivers, melds, flowers and a dra
     await expect(page.locator('.meld .tile.matching')).toHaveCount(3);
     await handTile.click();
     await expect(handTile).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.action-hint')).toContainText('再点这张牌出牌');
+    await expect(page.locator('.action-hint')).not.toContainText('再点这张牌出牌');
     await page.getByRole('button', { name: '规则说明', exact: true }).click();
     const rules = page.getByRole('dialog', { name: '规则说明', exact: true });
     await rules.getByText('牌面速查', { exact: true }).click();

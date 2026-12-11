@@ -68,20 +68,44 @@ async function mount(page: Page) {
 test('submission waits for confirmation, then follows the authoritative rob-kong window', async ({
   page,
 }, info) => {
-  const { control } = await mount(page);
+  const { control, ids } = await mount(page);
+  const tile = page.locator('.hand button.tile').first();
+  async function checkLift() {
+    await page.mouse.move(0, 0);
+    await expect(tile).toHaveCSS('transform', 'none');
+    const box = (await tile.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height - 1);
+    await expect(tile).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, -5)');
+    const lifted = (await tile.boundingBox())!;
+    expect(lifted.y).toBeGreaterThan(
+      (await page.locator('.action-bar').boundingBox())!.y +
+        (await page.locator('.action-bar').boundingBox())!.height,
+    );
+    expect(
+      await tile.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + 1));
+      }),
+    ).toBe(true);
+  }
+  await checkLift();
+  expect(ids).toHaveLength(0);
   let release!: () => void;
   control.hold = new Promise<void>((resolve) => {
     release = resolve;
   });
   await page.getByRole('button', { name: '杠', exact: true }).click();
   await expect(page.locator('.turn-banner')).toHaveText('正在提交操作…');
-  await expect(page.locator('.action-hint')).toContainText('等待服务端确认');
+  await expect(page.locator('.action-hint')).not.toContainText('等待服务端确认');
   await expect(page.getByRole('button', { name: '杠', exact: true })).toBeDisabled();
+  await expect(tile).toBeDisabled();
+  await checkLift();
+  expect(ids).toHaveLength(1);
   release();
   await expect(page.locator('.turn-banner')).toContainText('玩家0声明补杠 · 等待抢补杠胡响应');
   await expect(page.locator('.seat-region.response-source')).toHaveAttribute('data-seat', '0');
   await expect(page.locator('.last-discard-note')).toHaveCount(0);
-  await expect(page.locator('.action-hint')).toContainText('等待其他玩家响应');
+  await expect(page.locator('.action-hint')).not.toContainText('等待其他玩家响应');
   await expect(page.locator('.notice')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('rob-kong-desktop.png') });
 });
@@ -112,7 +136,7 @@ test('pause, reconnect, restored turn and review replace old hints without actio
   const { room, online, control } = await mount(page);
   online.delete('p2');
   await expect(page.locator('.turn-banner')).toHaveText('牌局已暂停 · 等待重连');
-  await expect(page.locator('.action-hint')).toContainText('等待玩家2重连');
+  await expect(page.locator('.action-hint')).not.toContainText('等待玩家2重连');
   await expect(page.locator('.action-bar button:enabled')).toHaveCount(0);
   control.network = false;
   await expect(page.locator('.turn-banner')).toHaveText('正在重连并恢复房间状态');

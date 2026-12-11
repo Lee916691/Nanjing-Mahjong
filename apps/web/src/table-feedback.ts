@@ -48,6 +48,9 @@ export interface TableFeedback {
   kind: 'discard' | 'meld' | 'result';
   seat?: number;
   tileId?: string;
+  meldIndex?: number;
+  meldKind?: 'peng' | 'ming-gang' | 'an-gang' | 'bu-gang';
+  fromRiver?: { seat: number; count: number; revision: number };
 }
 
 export function soundForEvent(
@@ -117,7 +120,11 @@ export function latestDiscardTile(room: RoomView) {
   return undefined;
 }
 
-export function visualForEvent(event: TableEvent, room: RoomView): TableFeedback | null {
+export function visualForEvent(
+  event: TableEvent,
+  room: RoomView,
+  previous?: RoomView | null,
+): TableFeedback | null {
   const base = { id: event.id, hand: event.hand };
   switch (event.type) {
     case 'tile-discarded': {
@@ -131,8 +138,39 @@ export function visualForEvent(event: TableEvent, room: RoomView): TableFeedback
     case 'peng':
     case 'ming-gang':
     case 'an-gang':
-    case 'bu-gang':
-      return { ...base, kind: 'meld', seat: event.seat };
+    case 'bu-gang': {
+      const meldIndex = room.players[event.seat]?.melds.findIndex(
+        (m) =>
+          m.kind === event.type &&
+          (!('fromSeat' in event) || m.fromSeat === event.fromSeat) &&
+          m.tiles.some((t) => t.label === event.tile.label && t.family === event.tile.family),
+      );
+      if (meldIndex === undefined || meldIndex < 0) return null;
+      const feedback = {
+        ...base,
+        kind: 'meld',
+        seat: event.seat,
+        meldIndex,
+        meldKind: event.type,
+      } as const;
+      if (event.type !== 'peng') return feedback;
+      const before =
+        previous?.hand === room.hand && previous.id === room.id
+          ? previous.players[event.fromSeat]?.discards
+          : undefined;
+      const source = before?.at(-1);
+      const after = room.players[event.fromSeat]?.discards;
+      const fromRiver =
+        before &&
+        after &&
+        source?.label === event.tile.label &&
+        source.family === event.tile.family &&
+        before.length === after.length + 1 &&
+        after.every((tile, i) => tile.id === before[i]?.id)
+          ? { seat: event.fromSeat, count: after.length, revision: room.revision }
+          : undefined;
+      return { ...feedback, fromRiver };
+    }
     case 'hu':
     case 'draw':
     case 'hand-settled':

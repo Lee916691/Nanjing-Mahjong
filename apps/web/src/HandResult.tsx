@@ -58,6 +58,20 @@ export function HandResult({
     );
   const title = isDraw ? '流局' : (settled?.summary ?? hu.at(-1)?.summary ?? room.result);
   const discardSource = hu.find((event) => event.summary === '点炮胡')?.fromSeat;
+  const net = settled?.changes.find((change) => change.seat === room.self)?.delta;
+  const selfMethod = hu.find((event) => event.winnerSeats.includes(room.self))?.summary;
+  const outcome = isDraw
+    ? (settled?.summary ?? draw?.summary ?? '流局')
+    : [
+        discardSource === room.self
+          ? '你点炮'
+          : selfMethod
+            ? `你${selfMethod === '点炮胡' ? '胡牌' : selfMethod}`
+            : title,
+        winnerScores.length > 1 ? `${winnerScores.length} 家胡牌` : null,
+      ]
+        .filter(Boolean)
+        .join('，');
   const centralBroadcast = broadcasts.find((cue) => cue.seat === undefined);
   const scoreBroadcast = broadcasts.find((cue) => cue.changes);
   const footerHint =
@@ -90,9 +104,12 @@ export function HandResult({
           >
             {title}
           </h2>
-          {isDraw && (settled?.summary || draw?.summary) && (
-            <p className="result-summary">{settled?.summary ?? draw?.summary}</p>
-          )}
+          <p className="result-personal">
+            <strong>
+              {net === undefined ? '你本手净分未提供' : `你本手 ${net > 0 ? '+' : ''}${net} 分`}
+            </strong>
+            {outcome && ` · ${outcome}`}
+          </p>
           {!isDraw && (
             <div
               className={

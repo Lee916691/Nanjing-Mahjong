@@ -66,12 +66,6 @@ export function MahjongTile({
   ]
     .filter(Boolean)
     .join(' ');
-  const content = (
-    <>
-      <Face tile={tile} />
-      {drawn && <span className="draw-label">摸入</span>}
-    </>
-  );
   if (!onClick)
     return (
       <span
@@ -82,7 +76,7 @@ export function MahjongTile({
         data-face={tile.label}
         data-feedback-id={feedbackId}
       >
-        {content}
+        <Face tile={tile} />
       </span>
     );
   return (
@@ -90,6 +84,7 @@ export function MahjongTile({
       type="button"
       className={className}
       aria-label={tile.label}
+      aria-description={drawn ? '新摸的牌' : undefined}
       aria-pressed={selected}
       disabled={disabled}
       data-face={tile.label}
@@ -98,9 +93,9 @@ export function MahjongTile({
       onPointerLeave={() => onHover?.(null)}
       onFocus={() => onHover?.(tile.label)}
       onBlur={() => onHover?.(null)}
-      title={`选择${tile.label}`}
+      title={disabled ? tile.label : `选择${tile.label}`}
     >
-      {content}
+      <Face tile={tile} />
     </button>
   );
 }

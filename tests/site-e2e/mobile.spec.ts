@@ -317,6 +317,7 @@ for (const duo of [false, true]) {
         await expectFourSidedRivers(page);
       }
       await expect(page.locator('.hand .tile')).toHaveCount(14);
+      await expect(page.locator('.hand .draw-label')).toHaveCount(0);
       const hand = page.locator('.hand');
       const size = await hand.locator('.tile').first().boundingBox();
       expect(size!.width / tableScale).toBeGreaterThanOrEqual(36 - 0.5);
@@ -367,6 +368,50 @@ for (const duo of [false, true]) {
     await page.locator('.hand .tile:enabled').first().tap();
     await expect(page.locator('.hand .selected')).toBeEnabled();
     await page.screenshot({ path: info.outputPath('portrait-rotated.png') });
+  });
+
+  test(`${duo ? 'two' : 'four'}-player mouse can inspect a disabled hand on another player's turn`, async ({
+    browser,
+    baseURL,
+  }, info) => {
+    for (const self of [0, 1]) {
+      const desktop = await browser.newPage({
+        baseURL,
+        hasTouch: false,
+        isMobile: false,
+        viewport: { width: 1366, height: 768 },
+      });
+      try {
+        const { commands } = await mount(desktop, denseRoom(duo), self);
+        const tiles = desktop.locator('.hand button.tile');
+        const tile = tiles.first();
+        if (self === 0) {
+          await expect(tiles).toHaveCount(14);
+          await expect(desktop.locator('.turn-banner span')).toBeVisible();
+        } else await expect(tile).toBeDisabled();
+        await tile.hover({ force: true });
+        await expect(tile).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, -5)');
+        await expect(tile).toHaveAttribute('aria-pressed', 'false');
+        await desktop.mouse.down();
+        await desktop.mouse.up();
+        await expect(tile).toHaveAttribute('aria-pressed', String(self === 0));
+        if (self === 0) await expect(tile).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, -11)');
+        expect(
+          await tile.evaluate((el) => {
+            const b = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(b.x + b.width / 2, b.top + 1));
+          }),
+        ).toBe(true);
+        expect(commands).toHaveLength(0);
+        await desktop.screenshot({
+          path: info.outputPath(self === 0 ? 'own-selected.png' : 'off-turn-hover.png'),
+        });
+        await desktop.mouse.move(0, 0);
+        if (self !== 0) await expect(tile).toHaveCSS('transform', 'none');
+      } finally {
+        await desktop.close();
+      }
+    }
   });
 
   test(`${duo ? 'two' : 'four'}-player hand centers after a concealed kong`, async ({
@@ -811,7 +856,7 @@ for (const input of ['mouse', 'Enter', 'Space']) {
       await page.keyboard.up('Enter');
       expect(commands).toHaveLength(0);
       await expect(first).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.locator('.action-hint')).toContainText('再点这张牌出牌');
+      await expect(page.locator('.action-hint')).not.toContainText('再点这张牌出牌');
       await expect(discard).toHaveCount(0);
       await page.keyboard.press('Escape');
       await expect(first).toHaveAttribute('aria-pressed', 'false');

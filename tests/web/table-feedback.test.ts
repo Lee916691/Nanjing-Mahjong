@@ -33,10 +33,10 @@ afterEach(() => {
 
 describe('confirmed event sound and visual mapping', () => {
   it.each([
-    [{ type: 'peng', seat: 1, fromSeat: 0, tile }, 'peng', 'meld'],
-    [{ type: 'ming-gang', seat: 1, fromSeat: 0, tile }, 'gang', 'meld'],
-    [{ type: 'an-gang', seat: 1, tile }, 'gang', 'meld'],
-    [{ type: 'bu-gang', seat: 1, fromSeat: 0, tile }, 'gang', 'meld'],
+    [{ type: 'peng', seat: 1, fromSeat: 0, tile }, 'peng', null],
+    [{ type: 'ming-gang', seat: 1, fromSeat: 0, tile }, 'gang', null],
+    [{ type: 'an-gang', seat: 1, tile }, 'gang', null],
+    [{ type: 'bu-gang', seat: 1, fromSeat: 0, tile }, 'gang', null],
     [{ type: 'hu', winnerSeats: [1], fromSeat: null, summary: '自摸胡' }, 'self-draw', 'result'],
     [{ type: 'hu', winnerSeats: [1], fromSeat: 0, summary: '点炮胡' }, 'hu', 'result'],
     [{ type: 'hu', winnerSeats: [1], fromSeat: 0, summary: '抢补杠胡' }, 'rob-bu-gang', 'result'],
@@ -78,6 +78,22 @@ describe('confirmed event sound and visual mapping', () => {
         'notice-emphasis',
       );
     }
+  });
+
+  it('maps a confirmed peng to its public meld and the vacated river slot only across a matching snapshot', () => {
+    const room = roomView();
+    const previous = structuredClone(room);
+    previous.players[0]!.discards = [{ ...tile, id: 'visible-discard' }];
+    room.players[0]!.discards = [];
+    room.players[1]!.melds = [{ kind: 'peng', fromSeat: 0, tiles: [tile, tile, tile] }];
+    expect(visualForEvent(peng, room, previous)).toMatchObject({
+      meldIndex: 0,
+      meldKind: 'peng',
+      fromRiver: { seat: 0, count: 0 },
+    });
+    expect(visualForEvent(peng, room)?.fromRiver).toBeUndefined();
+    room.players[1]!.melds = [];
+    expect(visualForEvent(peng, room, previous)).toBeNull();
   });
 
   it.each(['three-mouth', 'three-pure'] as const)(

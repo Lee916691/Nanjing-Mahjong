@@ -270,7 +270,9 @@ export function App() {
               events.flatMap((event) => (event.type === 'hu' ? event.winnerSeats : []));
             if (winners.length) setRevealedSeats([...new Set(winners)]);
           }
-          const visuals = events.flatMap((event) => visualForEvent(event, value) ?? []);
+          const visuals = events.flatMap(
+            (event) => visualForEvent(event, value, livePrevious) ?? [],
+          );
           if (document.visibilityState === 'visible') {
             if (visuals.length) setFeedbackQueue((queue) => [...queue, ...visuals]);
             const cues = collectTableBroadcasts(events, value, livePrevious);
