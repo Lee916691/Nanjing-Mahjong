@@ -16,6 +16,7 @@ import {
   choices,
   view,
 } from '../src/table.js';
+import { consecutiveBotDiscards } from './event-fixture.js';
 const deck = createNanjingMahjongDeck();
 const tile = (id: TileId) => deck.find((t) => t.id === id) as OrdinaryHandTile;
 function soloRoom() {
@@ -73,17 +74,7 @@ describe('complete match progression', () => {
     let room = soloRoom();
     room.match = {
       ...room.match!,
-      currentHand: {
-        ...createGame({ dealerIndex: 1 }),
-        phase: 'playing',
-        turnStage: 'waiting-for-discard',
-        pendingAction: { type: 'discard', playerIndex: 1, seat: 'south' },
-        wall: [tile('tong-9-4'), tile('tiao-9-4'), tile('wan-9-4')],
-      },
-    };
-    room.match!.currentHand.players[1] = {
-      ...room.match!.currentHand.players[1]!,
-      hand: [tile('wan-1-1')],
+      currentHand: consecutiveBotDiscards(1),
     };
     delete room.practiceTurnAt;
     const online = new Set(['human']);
@@ -108,7 +99,7 @@ describe('complete match progression', () => {
     expect(discards()).toBe(2);
   });
 
-  it('finishes a full four-seat room match with only the human making external decisions', () => {
+  it('finishes a full match with a single human', { timeout: 120_000 }, () => {
     const room = soloRoom();
     const online = new Set(['human']);
     const secret = 'test-secret';

@@ -233,7 +233,12 @@ export {
   decideReactionTurn,
   practiceStrategy,
 } from './ai/strategy.js';
-export { defaultRoomBotVersion, getRoomBot, roomBotOptions } from './ai/public-strategies.js';
+export {
+  defaultRoomBotVersion,
+  getRoomBot,
+  roomBotName,
+  roomBotOptions,
+} from './ai/public-strategies.js';
 export type { RoomBotPengPlan } from './ai/public-strategies.js';
 export type { DefenseDiagnostic } from './ai/defense.js';
 export { chooseDiscard, evaluateDiscards } from './ai/discard.js';

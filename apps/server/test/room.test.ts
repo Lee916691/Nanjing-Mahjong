@@ -138,7 +138,7 @@ describe('authoritative room service', () => {
     expect((await send(guest!.socket, 'room:join', { roomId, name: '好友' })).ok).toBe(true);
     expect((await send(guest!.socket, 'room:fill-bots', { roomId })).error?.code).toBe('FORBIDDEN');
     expect(
-      (await send(owner!.socket, 'room:add-bot', { roomId, seat: 2, botVersion: '1.0' })).error
+      (await send(owner!.socket, 'room:add-bot', { roomId, seat: 2, botVersion: '1.3.1' })).error
         ?.code,
     ).toBe('BAD_REQUEST');
     const [added, joined] = await Promise.all([
@@ -148,11 +148,15 @@ describe('authoritative room service', () => {
     expect(joined.ok).toBe(true);
     expect(app.rooms.get(roomId!)!.members.filter(isHuman)).toHaveLength(3);
     if (added.ok) {
-      expect(app.rooms.get(roomId!)!.members[2]).toEqual({ botVersion: '1.0.1' });
+      expect(app.rooms.get(roomId!)!.members[2]).toEqual({ botVersion: '1.4.2' });
       expect((await send(owner!.socket, 'room:remove-bot', { roomId, seat: 2 })).ok).toBe(true);
     } else expect(added.error?.code).toBe('SEAT_UNAVAILABLE');
     expect((await send(owner!.socket, 'room:fill-bots', { roomId })).ok).toBe(true);
     await wait(() => guest!.state?.players.filter((player) => player?.botVersion).length === 1);
+    expect(guest!.state?.players.find((player) => player?.botVersion)).toMatchObject({
+      name: '雨雀',
+      botVersion: '1.4.2',
+    });
     expect((await send(owner!.socket, 'room:fill-bots', { roomId })).error?.code).toBe('ROOM_FULL');
     expect((await send(owner!.socket, 'room:leave', { roomId })).ok).toBe(true);
     await wait(() => guest!.state?.host === 1);

@@ -21,7 +21,7 @@ const built = await build({
   target: 'es2022',
   external: ['node:*'],
   conditions: ['workerd', 'worker', 'browser'],
-  define: { __YUQUE_STAGING_V142__: 'true', __YUQUE_STAGING_PERF__: 'true' },
+  define: { __YUQUE_STAGING_PERF__: 'true' },
 });
 function quant(values) {
   if (!values.length) return { n: 0 };

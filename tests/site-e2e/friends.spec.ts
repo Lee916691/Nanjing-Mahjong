@@ -24,16 +24,14 @@ test('one browser can fill and resume a four-player room', async ({ page }, info
   await page.getByRole('button', { name: '创建房间', exact: true }).click();
   await page.getByLabel('你的昵称').fill('单人房主');
   await page.locator('form').getByRole('button', { name: '创建房间', exact: true }).click();
-  await page.getByRole('button', { name: '一键补齐人机' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: '确认' }).click();
-  await expect(page.locator('.seat-card').getByText('雨雀V1.0.1', { exact: true })).toHaveCount(3);
+  await page.getByRole('button', { name: '一键补齐雨雀' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.seat-card').getByText('雨雀', { exact: true })).toHaveCount(3);
   await page.getByRole('button', { name: '准备好了', exact: true }).click();
   await expect(page.getByLabel('麻将桌')).toBeVisible();
   await expect(page.locator('.seat-region')).toHaveCount(4);
   await expect(page.locator('.jinling-title h2')).toHaveText('四人敞开头');
-  await expect(page.locator('.player-badge').getByText('雨雀V1.0.1', { exact: true })).toHaveCount(
-    3,
-  );
+  await expect(page.locator('.player-badge').getByText('雨雀', { exact: true })).toHaveCount(3);
   await page.screenshot({ path: info.outputPath('solo-room-table.png') });
   const roomURL = page.url();
 

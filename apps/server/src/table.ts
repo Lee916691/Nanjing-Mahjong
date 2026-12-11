@@ -3,7 +3,9 @@ import { metric, stagingMetrics } from './staging-metrics.js';
 import {
   applyAction,
   decideDiscardTurn,
+  defaultRoomBotVersion,
   getRoomBot,
+  roomBotName,
   roomBotOptions,
   decideBot,
   createGame,
@@ -147,7 +149,6 @@ export function manageRoomBots(
   command: RoomCommand,
   actor: number,
   online: Set<string>,
-  botMode?: string,
 ): { code: string; message: string } | undefined {
   if (actor !== room.host || !isHuman(room.members[actor] ?? null))
     return { code: 'FORBIDDEN', message: '只有房主可以管理人机' };
@@ -161,9 +162,8 @@ export function manageRoomBots(
       return { code: 'SEAT_UNAVAILABLE', message: '该座位没有人机' };
     room.members[seat!] = null;
   } else {
-    const options = roomBotOptions(botMode);
-    const botVersion = command.botVersion ?? options[0]!.version;
-    if (!options.some(({ version }) => version === botVersion))
+    const botVersion = command.botVersion ?? defaultRoomBotVersion;
+    if (botVersion !== defaultRoomBotVersion)
       return { code: 'BAD_REQUEST', message: '该人机版本未开放' };
     if (event === 'room:add-bot') {
       if (room.members[seat!] !== null)
@@ -1124,6 +1124,9 @@ export function startWhenReady(room: SavedRoom, online: ReadonlySet<string>): bo
 
 export function start(room: SavedRoom): void {
   const ruleSetId = roomRuleSet(room);
+  for (const member of room.members) {
+    if (member?.botVersion !== undefined) member.botVersion = defaultRoomBotVersion;
+  }
   room.rules = ruleSetId === 'nanjing-open-duo' ? 'V1.0.13' : 'V1.0.11';
   room.match = createMatch({
     ruleSetId,
@@ -1563,7 +1566,6 @@ export function view(
   session: string,
   online: Set<string>,
   secret: string,
-  botMode?: string,
 ): RoomView {
   const self = room.members.findIndex((m) => m?.session === session);
   const match = room.match,
@@ -1580,7 +1582,7 @@ export function view(
     status: room.status,
     paused: stopped,
     ...(room.status === 'waiting' && self === room.host && roomRuleSet(room) === 'nanjing-open'
-      ? { botOptions: roomBotOptions(botMode) }
+      ? { botOptions: roomBotOptions() }
       : {}),
     players: room.members.map((member, seat) => {
       if (!member) return null;
@@ -1595,7 +1597,7 @@ export function view(
         ...(isHuman(member)
           ? { name: member.name, connected: online.has(member.session), ready: member.ready }
           : {
-              name: getRoomBot(member.botVersion)!.name,
+              name: roomBotName,
               botVersion: member.botVersion,
               connected: true,
               ready: true,

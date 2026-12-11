@@ -45,6 +45,36 @@ export function eventRoom(options: Partial<GameState> = {}) {
   return room;
 }
 
+export function consecutiveBotDiscards(first: 1 | 2) {
+  const room = eventRoom({
+    currentPlayerIndex: first,
+    pendingAction: { type: 'discard', playerIndex: first, seat: first === 1 ? 'south' : 'west' },
+    wall: ['tiao-9-4', 'tong-9-4', 'wan-9-4'].map(ordinary),
+  });
+  const handIds = [
+    '1-1',
+    '1-2',
+    '1-3',
+    '2-1',
+    '2-2',
+    '4-1',
+    '4-2',
+    '4-3',
+    '5-1',
+    '5-2',
+    '7-1',
+    '7-2',
+    '9-1',
+  ];
+  setEventHand(room, first, [...handIds.map((id) => ordinary(`wan-${id}`)), ordinary('wan-8-1')]);
+  setEventHand(
+    room,
+    first + 1,
+    handIds.map((id) => ordinary(`tiao-${id}`)),
+  );
+  return room.match!.currentHand;
+}
+
 export function buGangRoom() {
   const room = eventRoom({ nextMeldSequence: 2 });
   const game = room.match!.currentHand;

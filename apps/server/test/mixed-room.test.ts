@@ -51,18 +51,14 @@ describe('mixed four-seat table', () => {
         online.add(session);
         room.members[seat] = { session, name: `玩家${seat}`, ready: true, joined: seat };
       }
-      for (const [index, botVersion] of versions.entries()) {
-        expect(
-          manageRoomBots(
-            room,
-            'room:add-bot',
-            { commandId: 'add', seat: humans + index, botVersion },
-            0,
-            online,
-          ),
-        ).toBeUndefined();
-      }
+      expect(
+        manageRoomBots(room, 'room:fill-bots', { commandId: 'fill' }, 0, online),
+      ).toBeUndefined();
       expect(room.status).toBe('playing');
+      // The historical strategies now occur only in already-started saves.
+      for (const [index, botVersion] of versions.entries()) {
+        room.members[humans + index] = { botVersion };
+      }
       const botSeats = Array.from({ length: 4 - humans }, (_, i) => i + humans);
       let reviews = 0;
       let restores = 0;
@@ -228,6 +224,7 @@ describe('mixed four-seat table', () => {
     if (!isHuman(host)) throw new Error('missing human host');
     host.ready = true;
     expect(startWhenReady(room, online)).toBe(true);
+    for (let seat = 1; seat < 4; seat++) room.members[seat] = { botVersion: '1.0.1' };
     const old = { ...JSON.parse(JSON.stringify(room)), practice: true };
     if (!versioned)
       old.members = [

@@ -126,7 +126,6 @@ export function execute(
   cmd: RoomCommand,
   session: string,
   online: Set<string>,
-  botMode?: string,
 ): { left: boolean; disconnect: boolean; destroy?: boolean } {
   if (Object.hasOwn(cmd, 'ruleSetId')) fail('BAD_REQUEST', '房间玩法只能在创建时选择');
   let seat = room.members.findIndex((m) => m?.session === session),
@@ -149,7 +148,7 @@ export function execute(
       return { left: true, disconnect: false, destroy };
     }
     if (isBotRoomEvent(event)) {
-      const invalid = manageRoomBots(room, event, cmd, seat, online, botMode);
+      const invalid = manageRoomBots(room, event, cmd, seat, online);
       if (invalid) fail(invalid.code, invalid.message, invalid.code === 'FORBIDDEN' ? 403 : 400);
     } else if (event === 'room:ready') {
       if (room.status !== 'waiting' || typeof cmd.ready !== 'boolean')

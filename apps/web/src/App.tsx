@@ -94,18 +94,6 @@ export function App() {
   const [pending, setPending] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [roomOptions, setRoomOptions] = useState(false);
-  const [botPicker, setBotPicker] = useState<{ roomId: string; seat?: number } | null>(null);
-  const [botVersion, setBotVersion] = useState('');
-  const botOptions = room?.botOptions ?? [{ version: '1.0.1', name: '雨雀V1.0.1' }];
-  const selectedBot = botOptions.find(({ version }) => version === botVersion) ?? botOptions[0]!;
-  const botVersionSelect = useRef<HTMLSelectElement>(null);
-  useEffect(() => {
-    if (botPicker) botVersionSelect.current?.focus();
-  }, [botPicker]);
-  function chooseBot(roomId: string, seat?: number) {
-    setBotVersion(botOptions[0]!.version);
-    setBotPicker({ roomId, seat });
-  }
   const roomOptionsPanel = useRef<HTMLElement>(null);
   const scoreLog = useRef<HTMLDetailsElement>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -618,14 +606,13 @@ export function App() {
                       <button
                         type="button"
                         className="seat-bot-control"
-                        aria-label={`${player ? '移除人机' : '添加人机'}（${seats[i]}位）`}
+                        aria-label={`${player ? '移除雨雀' : '添加雨雀'}（${seats[i]}位）`}
                         disabled={!enabled}
-                        onClick={() => {
-                          if (player) command('room:remove-bot', { seat: i });
-                          else chooseBot(room.id, i);
-                        }}
+                        onClick={() =>
+                          command(player ? 'room:remove-bot' : 'room:add-bot', { seat: i })
+                        }
                       >
-                        {player ? '移除人机' : '添加人机'}
+                        {player ? '移除雨雀' : '添加雨雀'}
                       </button>
                     )}
                   </article>
@@ -637,9 +624,9 @@ export function App() {
                     type="button"
                     className="fill-bots-control"
                     disabled={!enabled || room.players.every(Boolean)}
-                    onClick={() => chooseBot(room.id)}
+                    onClick={() => command('room:fill-bots')}
                   >
-                    一键补齐人机
+                    一键补齐雨雀
                   </button>
                 )}
                 <button
@@ -779,56 +766,6 @@ export function App() {
             </>
           )}
         </>
-      )}
-      {botPicker && room?.id === botPicker.roomId && managesBots && !away && (
-        <div className="modal-backdrop" onClick={() => setBotPicker(null)}>
-          <form
-            className="confirm bot-version-picker"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="bot-version-title"
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') setBotPicker(null);
-            }}
-            onSubmit={(event) => {
-              event.preventDefault();
-              const { seat } = botPicker;
-              setBotPicker(null);
-              if (!enabled) return;
-              if (seat === undefined)
-                command('room:fill-bots', { botVersion: selectedBot.version });
-              else command('room:add-bot', { seat, botVersion: selectedBot.version });
-            }}
-          >
-            <h2 id="bot-version-title">
-              {botPicker.seat === undefined
-                ? '一键补齐人机'
-                : `添加人机（${seats[botPicker.seat]}位）`}
-            </h2>
-            <label htmlFor="bot-version">雨雀版本</label>
-            <select
-              id="bot-version"
-              ref={botVersionSelect}
-              value={selectedBot.version}
-              onChange={(event) => setBotVersion(event.target.value)}
-            >
-              {botOptions.map(({ version, name }) => (
-                <option key={version} value={version}>
-                  {name}
-                </option>
-              ))}
-            </select>
-            <div className="buttons">
-              <button type="button" onClick={() => setBotPicker(null)}>
-                取消
-              </button>
-              <button type="submit" className="primary" disabled={!enabled}>
-                确认
-              </button>
-            </div>
-          </form>
-        </div>
       )}
       {roomOptions && room && !away && (
         <div className="modal-backdrop" onClick={() => setRoomOptions(false)}>

@@ -101,7 +101,6 @@ export function createApp(options: {
   tickMs?: number;
   publicOrigin?: string;
 }) {
-  const botMode = process.env.YUQUE_V131_NEW_BOTS;
   const store = new Store(options.dbPath);
   const rooms = new Map(store.rooms().map((room) => [room.id, room]));
   const app = express();
@@ -145,9 +144,7 @@ export function createApp(options: {
   const send = (room: SavedRoom, only?: readonly string[]) => {
     for (const m of room.members)
       if (isHuman(m) && (!only || only.includes(m.session)))
-        sockets
-          .get(m.session)
-          ?.emit('room:state', view(room, m.session, online(), secret, botMode));
+        sockets.get(m.session)?.emit('room:state', view(room, m.session, online(), secret));
   };
   io.use((socket, next) => {
     const token = cookie(socket.request.headers.cookie);
@@ -262,7 +259,7 @@ export function createApp(options: {
                 }
                 destroy = leaveRoomSeat(room, seat);
               } else if (isBotRoomEvent(event)) {
-                const invalid = manageRoomBots(room, event, cmd, seat, online(), botMode);
+                const invalid = manageRoomBots(room, event, cmd, seat, online());
                 if (invalid) fail(invalid.code, invalid.message);
               } else if (event === 'room:ready') {
                 if (room.status !== 'waiting' || typeof cmd.ready !== 'boolean')

@@ -3,11 +3,10 @@ import { practiceStrategy } from './strategy.js';
 import { balancedStrategy, balancedTurns } from './balanced-defense.js';
 import { decideV12DiHu } from './kong.js';
 
-declare const __YUQUE_STAGING_V142__: boolean;
-
 export type RoomBotPengPlan = NonNullable<ReturnType<typeof balancedTurns.reaction>['plan']>;
 
-export const defaultRoomBotVersion = practiceStrategy.version;
+export const defaultRoomBotVersion = yuque142Version;
+export const roomBotName = '雨雀';
 const base = { name: '雨雀V1.0.1', strategy: practiceStrategy };
 const advanced: {
   name: string;
@@ -17,7 +16,7 @@ const advanced: {
   turns: { ...balancedTurns, diHu: decideV12DiHu },
 };
 const strategies = new Map<string, typeof base | typeof advanced>([
-  [defaultRoomBotVersion, base],
+  [practiceStrategy.version, base],
   [balancedStrategy.version, advanced],
   [
     yuque142Version,
@@ -32,15 +31,6 @@ export function getRoomBot(version: string): typeof base | typeof advanced | und
   return strategies.get(version);
 }
 
-export function roomBotOptions(mode?: string) {
-  let versions: string[];
-  if (mode === 'v142') versions = [yuque142Version, balancedStrategy.version];
-  else if (mode === 'only') versions = [balancedStrategy.version];
-  else if (mode === 'off') versions = [defaultRoomBotVersion];
-  else {
-    versions = [defaultRoomBotVersion, balancedStrategy.version];
-    if (typeof __YUQUE_STAGING_V142__ !== 'undefined' && __YUQUE_STAGING_V142__)
-      versions.push(yuque142Version);
-  }
-  return versions.map((version) => ({ version, name: strategies.get(version)!.name }));
+export function roomBotOptions() {
+  return [{ version: defaultRoomBotVersion, name: roomBotName }];
 }

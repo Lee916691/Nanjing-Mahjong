@@ -20,7 +20,6 @@ export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
   SITE_ORIGIN?: string;
-  YUQUE_V131_NEW_BOTS?: string;
 }
 const headers = {
   'Cache-Control': 'no-store',
@@ -130,7 +129,7 @@ async function snapshot(
       if (!(await store.saveClock(room, record.version, !wasPaused && hasRoomBots(room)))) continue;
       schedule?.(room, online);
     } else if (waking) schedule?.(room, online);
-    return view(room, session.token, online, room.secret, store.botMode);
+    return view(room, session.token, online, room.secret);
   }
   return fail('BUSY', '牌局正在同步，请稍后重试', 503);
 }
@@ -192,7 +191,7 @@ async function command(
       version = loaded!.record.version;
       const online = context.online;
       const beforeStatus = room.status;
-      const outcome = execute(room, event, cmd, session.token, online, store.botMode);
+      const outcome = execute(room, event, cmd, session.token, online);
       left = outcome.left;
       disconnect = outcome.disconnect;
       destroy = outcome.destroy === true;
@@ -233,7 +232,6 @@ async function command(
               session.token,
               new Set([...context.online, ...(!disconnect ? [session.token] : [])]),
               room.secret,
-              store.botMode,
             ),
         left,
         disconnect,
@@ -358,7 +356,7 @@ const worker = {
     if (!url.pathname.startsWith('/api/') && url.pathname !== '/health')
       return env.ASSETS.fetch(request);
     try {
-      const store = new CloudStore(env.DB.withSession('first-primary'), env.YUQUE_V131_NEW_BOTS);
+      const store = new CloudStore(env.DB.withSession('first-primary'));
       const schedule = ctx && scheduleBots(store, ctx);
       if (url.pathname === '/health') {
         await store.db.prepare('SELECT 1').first();

@@ -48,10 +48,8 @@ Common errors: BAD_REQUEST, ROOM_NOT_FOUND, ROOM_FULL, FORBIDDEN, NOT_READY, STA
 
 Socket.IO 与 Cloud `POST /api/command` 使用相同事件和参数。命令须携带现有的 `roomId` 及 `commandId`。`room:add-bot` 接收整数 `seat`（0～3）及可选 `botVersion`，`room:remove-bot` 只接收 `seat`，`room:fill-bots` 接收可选 `botVersion`。省略版本时选择当前默认公开策略。命令回执、重复命令指纹、刷新及公开房间版本沿用既有合同。非房主返回 `FORBIDDEN`，非法参数或策略返回 `BAD_REQUEST`，不支持人机管理的房型或阶段返回 `INVALID_STATE`，已满或席位不匹配使用 `ROOM_FULL` 或 `SEAT_UNAVAILABLE`。
 
-好友房安全视图的人机席新增 `botVersion`（策略版本 ID），`name` 为公开版本名，`ready` 恒为真，`connected` 为真表示该席可参与牌局。恢复的旧练习档使用同一视图。人机没有会话或在线连接，暗手保护跟真人对手相同。Node `POST /api/session` 增加 `transport: "socket.io"`，Cloud 保留原会话响应。
+人机席的 `name` 固定为「雨雀」，`botVersion` 保留策略标识，`ready` 恒为真，`connected` 为真表示该席可参与牌局。恢复的旧练习档使用同一视图。人机没有会话或在线连接，暗手采用与真人对手相同的保护。Node `POST /api/session` 带 `transport: "socket.io"`，Cloud 沿用原会话响应。
 
-第二阶段公开 `1.0.1` 和 `1.3.1`，席位的 `name` 按「雨雀V版本号」显示。等待中的四人房房主可从 `botOptions` 获取当前新增选项。缺省 `botVersion` 仍新增 `1.0.1`。设置 `YUQUE_V131_NEW_BOTS=off` 后新增 `1.3.1` 返回 `BAD_REQUEST`，已提交命令的回执、既有绑定和旧档恢复继续有效。独立的碰后弃牌计划属于服务端房间存档，不进入客户端视图。
-
-正式站设置 `YUQUE_V131_NEW_BOTS=only` 时，`botOptions` 仅有 `1.3.1`。省略版本的新增和补齐选用列表首项，显式新增 `1.0.1` 返回 `BAD_REQUEST`。已保存的席位与幂等回执沿用原契约。
+省略 `botVersion` 或显式传 `1.4.2` 时新增 V1.4.2，显式传旧版本的新请求返回 `BAD_REQUEST`。等待中的四人房房主仍收到仅含 `1.4.2` 的 `botOptions`，供已打开旧页面的客户端兼容当前服务。已提交的幂等回执及进行中的旧版本绑定继续有效。碰后弃牌计划只存在服务端房间存档。
 
 收集回应时，共享桌可能先计算顺序较后的雨雀座位，而裁判仍指向首位。向离线策略适配器传入同一合法回应窗口的只读副本，将待回应座位设为该雨雀，供其既有单席反事实模拟校验。所有真实回应仍按原裁判顺序提交，局面及其他玩家的私有选择不变。验收至少包含后序位被叫到的明杠或防守碰牌模拟。

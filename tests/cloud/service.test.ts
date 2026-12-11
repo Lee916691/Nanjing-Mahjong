@@ -9,6 +9,7 @@ import { threeMouthRoom } from '../../apps/server/test/three-mouth-fixture';
 import { prepareTwoPlayerWin } from '../../apps/server/test/two-player-fixture';
 import {
   buGangRoom,
+  consecutiveBotDiscards,
   eventRoom,
   eventTile,
   ordinary,
@@ -19,6 +20,7 @@ import {
 import { CloudStore } from '../../cloud/store';
 import * as core from '@nanjing-mahjong/game-core';
 import type { CloudRoom } from '../../cloud/store';
+import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -201,112 +203,72 @@ async function table(env: Env, duo = false) {
   return { clients, roomId };
 }
 describe('Sites D1 room service', () => {
-  it('defaults new seats to 1.4.2, keeps 1.3.1 selectable and restores seats after rollback', async () => {
+  it('adds and fills only V1.4.2 seats and names all bots 雨雀', async () => {
     const { env } = setup();
     const host = await client(env);
-    const created = await command(env, host, 'room:create', { name: '发布测试' });
+    const created = await command(env, host, 'room:create', { name: '房主' });
     const roomId = created.body.ack.roomId!;
-    const legacy = await command(env, host, 'room:add-bot', {
-      roomId,
-      seat: 1,
-      botVersion: '1.0.1',
-    });
-    expect(legacy.body.ack.ok).toBe(true);
+    expect(created.body.state?.botOptions).toEqual([{ version: '1.4.2', name: '雨雀' }]);
 
-    env.YUQUE_V131_NEW_BOTS = 'v142';
-    const selected = await command(env, host, 'room:add-bot', {
+    for (const botVersion of ['1.0.1', '1.3.1']) {
+      const single = await command(env, host, 'room:add-bot', { roomId, seat: 1, botVersion });
+      const bulk = await command(env, host, 'room:fill-bots', { roomId, botVersion });
+      expect(single.body.ack.error?.code).toBe('BAD_REQUEST');
+      expect(bulk.body.ack.error?.code).toBe('BAD_REQUEST');
+    }
+
+    const added = await command(env, host, 'room:add-bot', { roomId, seat: 1 });
+    expect(added.body.state?.players[1]).toMatchObject({ botVersion: '1.4.2', name: '雨雀' });
+    const explicit = await command(env, host, 'room:add-bot', {
       roomId,
       seat: 2,
-      botVersion: '1.3.1',
+      botVersion: '1.4.2',
     });
-    expect(selected.body.state?.botOptions?.map(({ version }) => version)).toEqual([
-      '1.4.2',
-      '1.3.1',
-    ]);
-    expect(selected.body.state?.players[2]?.botVersion).toBe('1.3.1');
-    const rejected = await command(env, host, 'room:fill-bots', { roomId, botVersion: '1.0.1' });
-    expect(rejected.body.ack.error?.code).toBe('BAD_REQUEST');
+    expect(explicit.body.ack.ok).toBe(true);
     const filled = await command(env, host, 'room:fill-bots', { roomId });
-    expect(filled.body.state?.players.slice(1).map((seat) => seat?.botVersion)).toEqual([
-      '1.0.1',
-      '1.3.1',
-      '1.4.2',
-    ]);
-    const removed = await command(env, host, 'room:remove-bot', { roomId, seat: 3 });
-    expect(removed.body.ack.ok).toBe(true);
-    const id = crypto.randomUUID();
-    const added = await command(env, host, 'room:add-bot', { roomId, seat: 3 }, id);
-    expect(added.body.state?.players[3]?.botVersion).toBe('1.4.2');
-
-    env.YUQUE_V131_NEW_BOTS = 'only';
-    const replay = await command(env, host, 'room:add-bot', { roomId, seat: 3 }, id);
-    expect(replay.body.ack).toEqual(added.body.ack);
-    expect(replay.body.state?.botOptions?.map(({ version }) => version)).toEqual(['1.3.1']);
-    expect(replay.body.state?.players[3]?.botVersion).toBe('1.4.2');
-    const unavailable = await command(env, host, 'room:fill-bots', { roomId, botVersion: '1.4.2' });
-    expect(unavailable.body.ack.error?.code).toBe('BAD_REQUEST');
-    const ready = await command(env, host, 'room:ready', { roomId, ready: true });
-    expect(ready.body.state?.status).toBe('playing');
-    expect(ready.body.state?.players[3]?.botVersion).toBe('1.4.2');
-  });
-
-  it('lists and adds only 1.3.1 in release mode while preserving old seats and receipts', async () => {
-    const { env } = setup();
-    const host = await client(env);
-    const created = await command(env, host, 'room:create', { name: '发布测试' });
-    const roomId = created.body.ack.roomId!;
-    const legacy = { roomId, seat: 1, botVersion: '1.0.1' };
-    const id = crypto.randomUUID();
-    const added = await command(env, host, 'room:add-bot', legacy, id);
-    expect(added.body.ack.ok).toBe(true);
-    env.YUQUE_V131_NEW_BOTS = 'only';
-    const replay = await command(env, host, 'room:add-bot', legacy, id);
-    expect(replay.body.ack).toEqual(added.body.ack);
-    expect(replay.body.state?.botOptions).toEqual([{ version: '1.3.1', name: '雨雀V1.3.1' }]);
-    for (const [event, args] of [
-      ['room:add-bot', { ...legacy, seat: 2 }],
-      ['room:fill-bots', { roomId, botVersion: legacy.botVersion }],
-    ] as const) {
-      expect((await command(env, host, event, args)).body.ack.error?.code).toBe('BAD_REQUEST');
-    }
-    const one = await command(env, host, 'room:add-bot', { roomId, seat: 2 });
-    expect(one.body.state?.players[2]?.botVersion).toBe('1.3.1');
-    const filled = await command(env, host, 'room:fill-bots', { roomId });
-    expect(filled.body.state?.players.slice(1).map((seat) => seat?.botVersion)).toEqual([
-      '1.0.1',
-      '1.3.1',
-      '1.3.1',
-    ]);
-    expect((await new CloudStore(env.DB, 'only').room(roomId))?.room.members[1]?.botVersion).toBe(
-      '1.0.1',
+    expect(filled.body.state?.players.slice(1)).toMatchObject(
+      Array.from({ length: 3 }, () => ({ botVersion: '1.4.2', name: '雨雀' })),
     );
   });
 
-  it('blocks new 1.3.1 choices after rollback and preserves saved seats and receipts', async () => {
-    const { env } = setup();
+  it('replays an old bot receipt, resumes the old match, and switches on the next start', async () => {
+    const { db, env } = setup();
     const host = await client(env);
-    const created = await command(env, host, 'room:create', { name: '测试房主' });
+    const created = await command(env, host, 'room:create', { name: '房主' });
     const roomId = created.body.ack.roomId!;
     const args = { roomId, seat: 1, botVersion: '1.3.1' };
-    const id = crypto.randomUUID();
-    const added = await command(env, host, 'room:add-bot', args, id);
-    expect(added.body.state?.players[1]).toMatchObject({ botVersion: '1.3.1', name: '雨雀V1.3.1' });
-    env.YUQUE_V131_NEW_BOTS = 'off';
-    const replay = await command(env, host, 'room:add-bot', args, id);
-    expect(replay.body.ack).toEqual(added.body.ack);
-    expect(replay.body.state?.botOptions).toEqual([{ version: '1.0.1', name: '雨雀V1.0.1' }]);
-    expect(
-      (await command(env, host, 'room:fill-bots', { roomId, botVersion: '1.3.1' })).body.ack.error
-        ?.code,
-    ).toBe('BAD_REQUEST');
-    const filled = await command(env, host, 'room:fill-bots', { roomId });
-    expect(filled.body.state?.players.slice(1).map((seat) => seat?.botVersion)).toEqual([
-      '1.3.1',
-      '1.0.1',
-      '1.0.1',
+    const commandId = crypto.randomUUID();
+    const added = await command(env, host, 'room:add-bot', { roomId, seat: 1 }, commandId);
+    await command(env, host, 'room:fill-bots', { roomId });
+    await command(env, host, 'room:ready', { roomId, ready: true });
+    const room = (await new CloudStore(env.DB).room(roomId))!.room;
+    expect(room.status).toBe('playing');
+    room.members[1] = { botVersion: '1.3.1' };
+    room.members[2] = { botVersion: '1.0.1' };
+    db.db.prepare('UPDATE cloud_rooms SET body=? WHERE id=?').run(JSON.stringify(room), roomId);
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify(['room:add-bot', { commandId, ...args }]))
+      .digest('hex');
+    db.db.prepare('UPDATE cloud_commands SET fingerprint=? WHERE id=?').run(fingerprint, commandId);
+
+    const resumed = (await (await call(env, '/api/connect', host)).json()) as { state: RoomView };
+    expect(resumed.state.players.slice(1, 3)).toMatchObject([
+      { botVersion: '1.3.1', name: '雨雀' },
+      { botVersion: '1.0.1', name: '雨雀' },
     ]);
-    const persisted = await new CloudStore(env.DB, 'off').room(roomId);
-    expect(persisted?.room.members[1]).toEqual({ botVersion: '1.3.1' });
+    const replay = await command(env, host, 'room:add-bot', args, commandId);
+    expect(replay.body.ack).toEqual(added.body.ack);
+    expect((await new CloudStore(env.DB).room(roomId))!.room.members).toEqual(room.members);
+
+    expect((await command(env, host, 'room:end', { roomId })).body.ack.ok).toBe(true);
+    expect((await command(env, host, 'room:rematch', { roomId })).body.ack.ok).toBe(true);
+    const next = await command(env, host, 'room:ready', { roomId, ready: true });
+    expect(next.body.state?.status).toBe('playing');
+    expect(next.body.state?.players.slice(1).map((seat) => seat?.botVersion)).toEqual([
+      '1.4.2',
+      '1.4.2',
+      '1.4.2',
+    ]);
   });
   it('advances after the request without polls, rejects stale workers and pauses for a disconnected human', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
@@ -324,13 +286,7 @@ describe('Sites D1 room service', () => {
     await command(env, guest, 'room:ready', { roomId, ready: true });
     const store = new CloudStore(env.DB);
     const saved = (await store.room(roomId!))!;
-    const fixture = eventRoom({
-      currentPlayerIndex: 2,
-      pendingAction: { type: 'discard', playerIndex: 2, seat: 'west' },
-      wall: ['tong-9-4', 'wan-9-4', 'tiao-9-4'].map(ordinary),
-    });
-    setEventHand(fixture, 2, [ordinary('wan-1-1')]);
-    saved.room.match = fixture.match;
+    saved.room.match = { ...saved.room.match!, currentHand: consecutiveBotDiscards(2) };
     saved.room.tableEvents = [];
     saved.room.practiceTurnAt = Date.now() + 900;
     expect(await store.saveClock(saved.room, saved.record.version, true)).toBe(true);
@@ -501,12 +457,12 @@ describe('Sites D1 room service', () => {
     const added = await command(env, owner!, 'room:add-bot', {
       roomId,
       seat: 3,
-      botVersion: '1.0.1',
+      botVersion: '1.4.2',
     });
     expect(added.body.state?.players[3]).toMatchObject({
-      botVersion: '1.0.1',
+      botVersion: '1.4.2',
       ready: true,
-      name: '雨雀V1.0.1',
+      name: '雨雀',
     });
     expect(
       (await command(env, guest!, 'room:remove-bot', { roomId, seat: 3 })).body.ack.error?.code,
@@ -526,7 +482,7 @@ describe('Sites D1 room service', () => {
     const loaded = (await store.room(roomId))!.room;
     expect(loaded.members).toHaveLength(4);
     expect(loaded.members.every(Boolean)).toBe(true);
-    expect(loaded.members[3]).toEqual({ botVersion: '1.0.1' });
+    expect(loaded.members[3]).toEqual({ botVersion: '1.4.2' });
     expect((await command(env, owner!, 'room:remove-bot', { roomId, seat: 3 })).body.ack.ok).toBe(
       true,
     );
@@ -568,8 +524,8 @@ describe('Sites D1 room service', () => {
       players: [
         { ready: false },
         { ready: false },
-        { ready: true, botVersion: '1.0.1' },
-        { ready: true, botVersion: '1.0.1' },
+        { ready: true, botVersion: '1.4.2' },
+        { ready: true, botVersion: '1.4.2' },
       ],
     });
     expect((await command(env, owner!, 'room:leave', { roomId })).body.ack.ok).toBe(true);
@@ -624,14 +580,15 @@ describe('Sites D1 room service', () => {
       paused: false,
     });
     expect(started.body.state?.players.slice(1).map((player) => player?.name)).toEqual([
-      '雨雀V1.0.1',
-      '雨雀V1.0.1',
-      '雨雀V1.0.1',
+      '雨雀',
+      '雨雀',
+      '雨雀',
     ]);
     expect(
       started.body.state?.players.slice(1).every((player) => player?.connected && !player.hand),
     ).toBe(true);
     const before = (await new CloudStore(env.DB).room(roomId))!.room;
+    for (let seat = 1; seat < 4; seat++) before.members[seat] = { botVersion: '1.0.1' };
     const legacy = {
       ...before,
       practice: true,
@@ -646,7 +603,12 @@ describe('Sites D1 room service', () => {
     expect(denied.body.ack.error?.code).toBe('STARTED');
     expect(denied.body.state).toBeUndefined();
     const restored = (await (await call(env, '/api/connect', owner)).json()) as { state: RoomView };
-    expect(restored.state).toEqual(started.body.state);
+    expect(restored.state).toEqual({
+      ...started.body.state,
+      players: started.body.state?.players.map((player) =>
+        player?.botVersion ? { ...player, botVersion: '1.0.1' } : player,
+      ),
+    });
     expect(restored.state).not.toHaveProperty('practice');
     expect((await new CloudStore(env.DB).room(roomId))!.room).toEqual(before);
     let state = restored.state;
