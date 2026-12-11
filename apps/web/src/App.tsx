@@ -606,13 +606,13 @@ export function App() {
                       <button
                         type="button"
                         className="seat-bot-control"
-                        aria-label={`${player ? '移除雨雀' : '添加雨雀'}（${seats[i]}位）`}
+                        aria-label={`${player ? '移除人机' : '添加人机'}（${seats[i]}位）`}
                         disabled={!enabled}
                         onClick={() =>
                           command(player ? 'room:remove-bot' : 'room:add-bot', { seat: i })
                         }
                       >
-                        {player ? '移除雨雀' : '添加雨雀'}
+                        {player ? '移除人机' : '添加人机'}
                       </button>
                     )}
                   </article>
@@ -626,7 +626,7 @@ export function App() {
                     disabled={!enabled || room.players.every(Boolean)}
                     onClick={() => command('room:fill-bots')}
                   >
-                    一键补齐雨雀
+                    一键补齐人机
                   </button>
                 )}
                 <button

@@ -26,20 +26,22 @@ for (const { name, width, height, touch } of viewports) {
       await activate(host.getByRole('button', { name: '创建房间', exact: true }));
       await host.getByLabel('你的昵称').fill('房主');
       await activate(host.locator('form').getByRole('button', { name: '创建房间', exact: true }));
-      await expect(host.getByRole('button', { name: '一键补齐雨雀' })).toBeEnabled();
+      await expect(host.getByRole('button', { name: '一键补齐人机' })).toBeEnabled();
       await expect(host.getByRole('button', { name: '复制邀请链接' })).toBeVisible();
       await friend.goto(host.url());
       await friend.getByLabel('你的昵称').fill('好友');
       await friend.locator('form').getByRole('button', { name: '加入房间', exact: true }).click();
       await expect(host.locator('.seat-card').getByText('好友', { exact: true })).toBeVisible();
-      const west = host.getByRole('button', { name: '添加雨雀（西位）' });
+      const west = host.getByRole('button', { name: '添加人机（西位）' });
+      await expect(west).toHaveText('添加人机');
       await activate(west);
       await expect(host.getByRole('dialog')).toHaveCount(0);
       await expect(friend.locator('.seat-card').getByText('雨雀', { exact: true })).toBeVisible();
       await expect(
-        friend.getByRole('button', { name: /添加雨雀|移除雨雀|一键补齐雨雀/ }),
+        friend.getByRole('button', { name: /添加人机|移除人机|一键补齐人机/ }),
       ).toHaveCount(0);
-      const remove = host.getByRole('button', { name: '移除雨雀（西位）' });
+      const remove = host.getByRole('button', { name: '移除人机（西位）' });
+      await expect(remove).toHaveText('移除人机');
       await expect(remove).toBeEnabled();
       const box = (await remove.boundingBox())!;
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(32);
@@ -50,7 +52,7 @@ for (const { name, width, height, touch } of viewports) {
       await activate(remove);
       await expect(west).toBeEnabled();
       await activate(west);
-      const fill = host.getByRole('button', { name: '一键补齐雨雀' });
+      const fill = host.getByRole('button', { name: '一键补齐人机' });
       await expect(fill).toBeEnabled();
       await activate(fill);
       await expect(fill).toBeDisabled();
@@ -61,7 +63,7 @@ for (const { name, width, height, touch } of viewports) {
       await expect(host.getByLabel('麻将桌')).toBeVisible();
       await expect(host.locator('.player-badge').getByText('雨雀', { exact: true })).toHaveCount(2);
       await expect(
-        host.getByRole('button', { name: /添加雨雀|移除雨雀|一键补齐雨雀/ }),
+        host.getByRole('button', { name: /添加人机|移除人机|一键补齐人机/ }),
       ).toHaveCount(0);
       if (name === 'desktop') {
         await host.screenshot({ path: info.outputPath('mixed-room-table.png') });
