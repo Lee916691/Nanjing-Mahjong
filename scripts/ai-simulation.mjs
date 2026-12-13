@@ -95,6 +95,20 @@ const release142 = { ...balancedStrategy, name: 'AI_V1_4_2', version: yuque142Ve
 register(release142);
 kongTurns.set(release142, yuque142Turns());
 
+// Only the offline V1.5 runner opts in. Room policies and older benchmarks never load these arms.
+export function registerV15(arm, turns) {
+  if (
+    !/^[MBCDEFG]$/.test(arm) ||
+    typeof turns?.discard !== 'function' ||
+    typeof turns?.reaction !== 'function'
+  )
+    throw Error('Invalid V1.5 arm');
+  const strategy = { ...balancedStrategy, name: `AI_V1_5_${arm}`, version: `1.5-dev-${arm}` };
+  register(strategy);
+  kongTurns.set(strategy, turns);
+  return strategy.name;
+}
+
 export function rng(seed) {
   const next = () => {
     seed = (seed + 0x6d2b79f5) >>> 0;
@@ -267,6 +281,7 @@ export function simulate({
   onAttackChange,
   eachAttackChange,
   auditStep,
+  auditPlan,
   evaluation,
   kongMetrics,
   defenseMetrics,
@@ -571,6 +586,7 @@ export function simulate({
                     debug || (evaluation && !attackEvaluation),
                   );
               if (plan) {
+                auditPlan?.('generated', match.currentHandIndex, handSteps, plan);
                 pengPlan = plan;
                 oldPlan = analysis?.defense;
                 planGame = match.currentHand;
@@ -629,6 +645,8 @@ export function simulate({
               ? kongTurns.get(policies[seat]).discard(game, policyRandom[seat], debug, pengPlan)
               : decideDiscardTurn(game, policies[seat], policyRandom[seat], debug, pengPlan);
             const expectedPlan = pengPlan;
+            if (expectedPlan)
+              auditPlan?.('applied', match.currentHandIndex, handSteps, expectedPlan);
             pengPlan = undefined;
             const elapsed = performance.now() - time;
             sampleTime(stats[seat], elapsed);
