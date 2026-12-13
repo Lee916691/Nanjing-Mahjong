@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { io } from './cloud-socket';
 import type { RoomSocket } from './cloud-socket';
-import type {
-  RoomView,
-  RoomEvent,
-  RoomCommand,
-  CommandAck,
-  RoomRuleSetId,
-} from '@nanjing-mahjong/shared-types';
+import type { RoomView, RoomEvent, RoomCommand, CommandAck } from '@nanjing-mahjong/shared-types';
 import { isSupportedRoomMode, roomModeName, seatName } from './room-mode';
 
 import jinlingArt from './assets/jinling-table.svg?url&no-inline';
@@ -88,7 +82,6 @@ export function App() {
     new URLSearchParams(location.search).has('room') ? 'join' : 'home',
   );
   const [customCode, setCustomCode] = useState('');
-  const [ruleSetId, setRuleSetId] = useState<RoomRuleSetId>('nanjing-open');
   const [connected, setConnected] = useState(false);
   const [message, setMessage] = useState('');
   const [pending, setPending] = useState(false);
@@ -480,25 +473,10 @@ export function App() {
                   command(page === 'join' ? 'room:join' : 'room:create', {
                     name,
                     roomId: (page === 'join' ? roomId.trim() : customCode.trim()) || undefined,
-                    ...(page === 'create' ? { ruleSetId } : {}),
                   });
                 }}
               >
                 <h1>{page === 'join' ? '加入房间' : '创建房间'}</h1>
-                {page === 'create' && (
-                  <>
-                    <label htmlFor="room-mode">玩法模式</label>
-                    <select
-                      id="room-mode"
-                      value={ruleSetId}
-                      onChange={(event) => setRuleSetId(event.target.value as RoomRuleSetId)}
-                      disabled={pending}
-                    >
-                      <option value="nanjing-open">四人敞开头 · 16个有效庄次</option>
-                      <option value="nanjing-open-duo">双人敞开头 · 8个有效庄次</option>
-                    </select>
-                  </>
-                )}
                 <label htmlFor="name">你的昵称</label>
                 <input
                   id="name"

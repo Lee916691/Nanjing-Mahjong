@@ -404,7 +404,7 @@ describe('AI V1.2 authoritative choices', () => {
       source: 'self-draw',
       evaluation: { hardFlowerCount: 0 },
     });
-    expect(event?.transfers).toHaveLength(3);
+    expect(event?.transfers).toHaveLength(1);
     expect(event?.transfers.every((t) => t.fromPlayerIndex === 0 && t.toPlayerIndex === 1)).toBe(
       true,
     );
@@ -584,7 +584,7 @@ describe('AI V1.2 authoritative choices', () => {
     expect(won.wall).toEqual(offered.wall);
   });
 
-  it('values a fourth three-pure ming-gang using the engine terminal amount without drawing', () => {
+  it('takes the special hu instead of a fourth three-pure ming-gang', () => {
     const melds: Meld[] = [4, 5, 6].map((rank, i) => ({
       id: `open-${i}`,
       type: 'peng',
@@ -605,16 +605,10 @@ describe('AI V1.2 authoritative choices', () => {
       },
       { type: 'DISCARD_TILE', tileId: 'wan-1-4' },
     );
-    const { after, decision } = assertClaim(offered, 'ming-gang');
+    const { after } = assertClaim(offered, 'hu');
     expect(after.wall).toEqual(offered.wall);
-    expect(after.pendingScoringEvents.map((e) => e.type)).toEqual([
-      'ming-gang-created',
-      'package-resolved',
+    expect(after.pendingScoringEvents).toMatchObject([
+      { type: 'hu-resolved', packageKind: 'three-pure' },
     ]);
-    const received = after.pendingScoringEvents
-      .flatMap((e) => e.transfers)
-      .filter((t) => t.toPlayerIndex === 1)
-      .reduce((n, t) => n + t.amount, 0);
-    expect(decision.analysis).toMatchObject({ kong: { wins: 1, net: expect.closeTo(received) } });
   });
 });

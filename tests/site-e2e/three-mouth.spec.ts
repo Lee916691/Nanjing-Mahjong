@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { createNanjingMahjongDeck } from '@nanjing-mahjong/game-core';
 import { createRoom, execute } from '../../cloud/commands';
 import { advance, apply, view } from '../../apps/server/src/table';
 import { threeMouthRoom } from '../../apps/server/test/three-mouth-fixture';
@@ -11,6 +12,13 @@ for (const selfDraw of [false, true]) {
     const sessions = ['p0', 'p1', 'p2', 'p3'],
       online = new Set(sessions);
     const room = { ...createRoom('p0', '玩家0'), ...threeMouthRoom(selfDraw) };
+    const { players } = room.match!.currentHand;
+    players[1] = {
+      ...players[1]!,
+      flowers: createNanjingMahjongDeck()
+        .filter((tile) => tile.category === 'flower')
+        .slice(0, 1),
+    };
     if (!selfDraw) {
       apply(room, { type: 'DISCARD_TILE', tileId: 'tong-8-1' });
       advance(room);
@@ -77,11 +85,23 @@ for (const selfDraw of [false, true]) {
         await expect(page.getByText('三嘴包子', { exact: false }).first()).toBeVisible();
         await page.locator('.hand-score-details > summary').click();
         await expect(page.getByText(/由玩家0承包三份付款/).first()).toBeVisible();
+        await expect(page.locator('.hand-result .score-total')).toContainText('1 笔付款');
+        await expect(page.locator('.hand-result .score-equation code')).toHaveText(
+          selfDraw ? '(10+80+2)×2×3=552' : '(10+30+2)×2×3=252',
+        );
+        const paid = selfDraw ? 555 : 255;
+        await expect(page.locator('.hand-result .score-payments li')).toHaveCount(1);
+        await expect(page.locator('.hand-result .score-payments li b')).toContainText(String(paid));
+        await expect(page.locator('.hand-deltas [data-seat="0"]')).toContainText(`-${paid} 分`);
+        await expect(page.locator('.hand-deltas [data-seat="1"]')).toContainText(`+${paid} 分`);
       }
       await actor.screenshot({
         path: info.outputPath('three-mouth-settlement.png'),
         fullPage: true,
       });
+      await actor.locator('.hand-result .score-payments').scrollIntoViewIfNeeded();
+      await expect(actor.locator('.hand-result .score-equation code')).toBeInViewport();
+      await actor.screenshot({ path: info.outputPath('three-mouth-payments.png') });
       expect(room.match!.currentHand.players[1]!.melds).toHaveLength(3);
       expect(room.scores).toHaveLength(1);
     } finally {

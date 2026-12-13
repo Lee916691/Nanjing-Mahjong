@@ -16,6 +16,7 @@ export function TableRules({ duo }: { duo: boolean }) {
   return (
     <div className="rules-content">
       <p className="rules-formula">一份胡牌分 =（底分 10 + 可叠加牌型分 + 花数 × 2）× 2</p>
+      <p>胡牌时，每家付给每位胡家的分数分别向上取整至 5 的倍数。由一家付三份时，先乘 3 再取整。</p>
       {duo ? (
         <>
           <table className="rules-comparison">
@@ -37,7 +38,7 @@ export function TableRules({ duo }: { duo: boolean }) {
             </tbody>
           </table>
           <p>两种模式的普通点炮均由点炮者付一份。明杠由点杠者付 20 分，补杠由原点碰者付 20 分。</p>
-          <p>双人每次胡牌最多加一次 2 软花，折合 8 分，不计入小胡的 4 硬花门槛。</p>
+          <p>双人每次胡牌最多加一次 2 软花，取整前加 8 分，不计入小胡的 4 硬花门槛。</p>
         </>
       ) : (
         <>

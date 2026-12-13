@@ -1,3 +1,9 @@
+import type { DiscardReactionAvailabilityContext, HuEvaluationContext } from './rules/index.js';
+import {
+  discardClaims,
+  evaluateThreePureDiscard,
+  forcedPackageTransfers,
+} from './rules/nanjing-open.js';
 import { copyPlayers, createInitialPlayers, SEATS } from './player.js';
 import type { PlayerState } from './player.js';
 import { DEFAULT_RULE_SET_ID, getRuleSet, isRuleSetId } from './rules/index.js';
@@ -281,6 +287,9 @@ export function declareSelfDrawHuReducer(
       !sameHuEvaluation(forcedResolution.evaluation, candidate.evaluation))
   )
     return state;
+  const packagePayer =
+    candidate.threeMouthResolution?.payerPlayerIndex ??
+    (gangPackage.status === 'active' ? gangPackage.payerPlayerIndex : undefined);
   const baseTransfers =
     forcedResolution?.transfers ??
     ruleSet.getHuScoreTransfers({
@@ -288,13 +297,15 @@ export function declareSelfDrawHuReducer(
       winnerPlayerIndex: action.playerIndex,
       playerCount: state.players.length,
       evaluation: candidate.evaluation,
+      ...(packagePayer !== undefined ? { packagePayerPlayerIndex: packagePayer } : {}),
       ...sourceDetails,
     });
+  const isPackageSettlement = packagePayer !== undefined;
   if (
-    candidate.threeMouthResolution
-      ? !isValidThreeMouthTransfers(
+    isPackageSettlement
+      ? !isValidSinglePayerTransferTopology(
           baseTransfers,
-          candidate.threeMouthResolution.payerPlayerIndex,
+          packagePayer,
           action.playerIndex,
           state.players.length,
         )
@@ -302,18 +313,7 @@ export function declareSelfDrawHuReducer(
   ) {
     return state;
   }
-  const transfers = candidate.threeMouthResolution
-    ? isValidThreeMouthTransfers(
-        baseTransfers,
-        candidate.threeMouthResolution.payerPlayerIndex,
-        action.playerIndex,
-        state.players.length,
-      )
-      ? baseTransfers.map((transfer) => ({ ...transfer }))
-      : null
-    : redirectTransfersForGangPackage(baseTransfers, gangPackage, state.players.length);
-  if (!transfers) return state;
-  const isPackageSettlement = !!candidate.threeMouthResolution || gangPackage.status === 'active';
+  const transfers = baseTransfers.map((transfer) => ({ ...transfer }));
   const winner = {
     playerIndex: action.playerIndex,
     evaluation: candidate.evaluation,
@@ -789,26 +789,13 @@ export function discardReducer(state: GameState, action: DiscardAction): GameSta
   };
   const reactionWindow: ReactionWindow = {
     ...reactionWindowShell,
-    availableReactions: reactionWindowShell.responderOrder.map(({ playerIndex, seat }) => {
+    availableReactions: reactionWindowShell.responderOrder.map(({ playerIndex }) => {
       const responder = players[playerIndex];
       if (!responder) throw new Error(`Invalid reaction responder index ${playerIndex}`);
       return withActiveThreeMouthSpecialDiscardHu(
-        getRuleSet(state.ruleSetId).getAvailableReactions({
-          source: 'discard',
-          playerCount: players.length,
-          responderPlayerIndex: playerIndex,
-          responderSeat: seat,
-          responderConcealedTiles: responder.hand,
-          responderMelds: responder.melds,
-          responderFlowers: responder.flowers,
-          responderPassHu: responder.passHu,
-          allMelds: players.flatMap((player) => player.melds),
-          dealerIndex: state.dealerIndex,
-          responderDiHuDeclaration: diHuDeclarationFor(state, playerIndex) ?? undefined,
-          fromPlayerIndex: state.currentPlayerIndex,
-          discardedTile,
-          canDrawFromWallTail: state.wall.length > 0,
-        }),
+        getRuleSet(state.ruleSetId).getAvailableReactions(
+          discardContext(state, state.currentPlayerIndex, discardedTile, playerIndex),
+        ),
         threeMouthState[playerIndex],
         responder,
         discardedTile,
@@ -890,8 +877,9 @@ export function submitReactionReducer(
 
   if (
     !availability?.responseTypes.includes(responseType) ||
-    (threeMouthState[playerIndex]?.status === 'active' &&
-      (responseType === 'peng' || responseType === 'ming-gang')) ||
+    ((responseType === 'peng' || responseType === 'ming-gang') &&
+      (threeMouthState[playerIndex]?.status === 'active' ||
+        getThreePureDiscardResponses(state, playerIndex))) ||
     (responseType === 'ming-gang' && state.wall.length === 0)
   ) {
     return state;
@@ -988,8 +976,10 @@ export function resolveReactionWindowReducer(state: GameState): GameState {
           return cancelStaleBuGangIntent(state, window);
         }
       } else if (
-        !huResponses.some((response) =>
-          getThreeMouthDiscardResolution(state, window, response.playerIndex),
+        !huResponses.some(
+          (response) =>
+            getThreeMouthDiscardResolution(state, window, response.playerIndex) ||
+            getThreePureDiscardResponses(state, response.playerIndex),
         )
       ) {
         return closeDiscardReactionWithoutClaim(state, window);
@@ -1032,24 +1022,8 @@ function resolveMingGang(
   const latestDiscard = discarder?.discardPile.at(-1);
   const currentAvailability =
     player && isOrdinaryHandTile(discardedTile)
-      ? withoutActiveThreeMouthClaims(
-          getRuleSet(state.ruleSetId).getAvailableReactions({
-            source: 'discard',
-            playerCount: state.players.length,
-            responderPlayerIndex: playerIndex,
-            responderSeat: player.seat,
-            responderConcealedTiles: player.hand,
-            responderMelds: player.melds,
-            responderFlowers: player.flowers,
-            responderPassHu: player.passHu,
-            allMelds: state.players.flatMap((candidate) => candidate.melds),
-            dealerIndex: state.dealerIndex,
-            responderDiHuDeclaration: diHuDeclarationFor(state, playerIndex) ?? undefined,
-            fromPlayerIndex: window.fromPlayerIndex,
-            discardedTile,
-            canDrawFromWallTail: state.wall.length > 0,
-          }),
-          threeMouthState[playerIndex],
+      ? getRuleSet(state.ruleSetId).getAvailableReactions(
+          discardContext(state, window.fromPlayerIndex, discardedTile, playerIndex),
         )
       : null;
 
@@ -1271,6 +1245,7 @@ function resolvePeng(
     window.fromSeat !== discarder.seat ||
     !isOrdinaryHandTile(discardedTile) ||
     diHuDeclarationFor(state, pengPlayerIndex) !== null ||
+    getThreePureDiscardResponses(state, pengPlayerIndex) ||
     !window.availableReactions.some(
       (availability) =>
         availability.playerIndex === pengPlayerIndex &&
@@ -1437,7 +1412,7 @@ function getThreeMouthDiscardResolution(
     resolution.threeMouthResolution.payerPlayerIndex === active.payerPlayerIndex &&
     resolution.threeMouthResolution.settlementMode === 'self-draw' &&
     isValidHuEvaluation(resolution.evaluation) &&
-    isValidThreeMouthTransfers(
+    isValidSinglePayerTransferTopology(
       resolution.transfers,
       active.payerPlayerIndex,
       playerIndex,
@@ -1476,34 +1451,56 @@ function resolveHu(
       window.source === 'discard'
         ? getThreeMouthDiscardResolution(state, window, response.playerIndex)
         : null;
+    const context: HuEvaluationContext = {
+      source: window.source === 'discard' ? 'discard' : 'rob-bu-gang',
+      winnerPlayerIndex: response.playerIndex,
+      payerPlayerIndex,
+      playerCount: state.players.length,
+      winningTile: targetTile,
+      concealedTiles: player.hand,
+      melds: player.melds,
+      flowers: player.flowers,
+      allMelds: state.players.flatMap((candidate) => candidate.melds),
+      dealerIndex: state.dealerIndex,
+      diHuDeclaration: diHuDeclarationFor(state, response.playerIndex) ?? undefined,
+    };
+    const pure = !special && getThreePureDiscardResponses(state, response.playerIndex) !== null;
+    if (pure) {
+      const latest = state.players[payerPlayerIndex]?.discardPile.at(-1);
+      if (
+        player.passHu ||
+        player.hand.length !== 4 ||
+        !hasValidHuEntities(state.players) ||
+        state.lastDiscard?.tileId !== targetTile.id ||
+        state.lastDiscard.fromPlayerIndex !== payerPlayerIndex ||
+        latest?.tile.id !== targetTile.id ||
+        latest.claimedByMeldId !== undefined
+      )
+        return null;
+    }
     const evaluation =
       special?.evaluation ??
-      ruleSet.evaluateHu({
-        source: window.source === 'discard' ? 'discard' : 'rob-bu-gang',
-        winnerPlayerIndex: response.playerIndex,
-        payerPlayerIndex,
-        playerCount: state.players.length,
-        winningTile: targetTile,
-        concealedTiles: player.hand,
-        melds: player.melds,
-        flowers: player.flowers,
-        allMelds: state.players.flatMap((candidate) => candidate.melds),
-        dealerIndex: state.dealerIndex,
-        diHuDeclaration: diHuDeclarationFor(state, response.playerIndex) ?? undefined,
-      });
+      (pure ? evaluateThreePureDiscard(context) : ruleSet.evaluateHu(context));
     if (!evaluation) return null;
     const transfers =
       special?.transfers ??
-      ruleSet.getHuScoreTransfers({
-        source: window.source === 'discard' ? 'discard' : 'rob-bu-gang',
-        winnerPlayerIndex: response.playerIndex,
-        payerPlayerIndex,
-        playerCount: state.players.length,
-        evaluation,
-      });
+      (pure
+        ? forcedPackageTransfers(
+            evaluation,
+            response.playerIndex,
+            payerPlayerIndex,
+            state.players.length,
+          )
+        : ruleSet.getHuScoreTransfers({
+            source: window.source === 'discard' ? 'discard' : 'rob-bu-gang',
+            winnerPlayerIndex: response.playerIndex,
+            payerPlayerIndex,
+            playerCount: state.players.length,
+            evaluation,
+          }));
     if (
       special &&
-      !isValidThreeMouthTransfers(
+      !isValidSinglePayerTransferTopology(
         transfers,
         special.threeMouthResolution.payerPlayerIndex,
         response.playerIndex,
@@ -1516,6 +1513,7 @@ function resolveHu(
       evaluation,
       transfers,
       ...(special ? { threeMouthResolution: special.threeMouthResolution } : {}),
+      ...(pure ? { packageKind: 'three-pure' as const } : {}),
     };
   });
   if (winners.some((winner) => winner === null)) return state;
@@ -1534,6 +1532,7 @@ function resolveHu(
       evaluation: winner.evaluation,
       transfers: winner.transfers.map((transfer) => ({ ...transfer })),
       ...(winner.threeMouthResolution ? { threeMouthResolution: winner.threeMouthResolution } : {}),
+      ...(winner.packageKind ? { packageKind: winner.packageKind } : {}),
       status: 'pending' as const,
     })),
   ];
@@ -1553,7 +1552,7 @@ function resolveHu(
       : state.players;
 
   const specialWinnerCount = validWinners.filter(
-    (winner) => winner.threeMouthResolution !== undefined,
+    (winner) => winner.threeMouthResolution !== undefined || winner.packageKind === 'three-pure',
   ).length;
   const specialPayerPlayerIndex = validWinners.find(
     (winner) => winner.threeMouthResolution !== undefined,
@@ -1591,12 +1590,13 @@ function resolveHu(
       ...(specialPayerPlayerIndex === undefined ? {} : { triggerPlayerIndex: payerPlayerIndex }),
       winners: validWinners.map((winner) => ({
         playerIndex: winner.playerIndex,
-        ...(specialWinnerCount > 0
+        ...(specialPayerPlayerIndex !== undefined
           ? {
               payerPlayerIndex: winner.threeMouthResolution?.payerPlayerIndex ?? payerPlayerIndex,
             }
           : {}),
         evaluation: winner.evaluation,
+        ...(winner.packageKind ? { packageKind: winner.packageKind } : {}),
         ...(winner.threeMouthResolution
           ? { threeMouthResolution: winner.threeMouthResolution }
           : {}),
@@ -2380,18 +2380,50 @@ function validThreeMouthState(state: unknown): ThreeMouthState | null {
   return result;
 }
 
-function withoutActiveThreeMouthClaims(
-  availability: ReactionAvailability,
-  playerState: ThreeMouthPlayerState | undefined,
-): ReactionAvailability {
-  return playerState?.status === 'active'
-    ? {
-        ...availability,
-        responseTypes: availability.responseTypes.filter(
-          (type) => type !== 'peng' && type !== 'ming-gang',
-        ),
-      }
-    : availability;
+function discardContext(
+  state: GameState,
+  fromPlayerIndex: number,
+  discardedTile: OrdinaryHandTile,
+  playerIndex: number,
+): DiscardReactionAvailabilityContext {
+  const responder = state.players[playerIndex]!;
+  return {
+    source: 'discard',
+    playerCount: state.players.length,
+    responderPlayerIndex: playerIndex,
+    responderSeat: responder.seat,
+    responderConcealedTiles: responder.hand,
+    responderMelds: responder.melds,
+    responderFlowers: responder.flowers,
+    responderPassHu: responder.passHu,
+    allMelds: state.players.flatMap((p) => p.melds),
+    dealerIndex: state.dealerIndex,
+    responderDiHuDeclaration: diHuDeclarationFor(state, playerIndex) ?? undefined,
+    fromPlayerIndex,
+    discardedTile,
+    canDrawFromWallTail: state.wall.length > 0,
+    legacyThreeMouth: state.legacyThreeMouth,
+  };
+}
+
+/** Recheck the actual opportunity, never trust a saved response list or a client claim. */
+export function getThreePureDiscardResponses(
+  state: GameState,
+  playerIndex: number,
+): ReactionAvailability['responseTypes'] | null {
+  const window = state.reactionWindow;
+  if (
+    state.legacyThreeMouth ||
+    window?.source !== 'discard' ||
+    !isOrdinaryHandTile(window.discardedTile) ||
+    state.players[playerIndex]?.melds.length !== 3 ||
+    state.threeMouthState[playerIndex]?.status === 'active'
+  )
+    return null;
+  return discardClaims(
+    discardContext(state, window.fromPlayerIndex, window.discardedTile, playerIndex),
+    window.discardedTile,
+  ).specialResponses;
 }
 
 function withActiveThreeMouthSpecialDiscardHu(
@@ -3260,7 +3292,7 @@ function validSelfDrawHuCandidate(
         forced.threeMouthResolution.forcedBasePattern === 'global-single-wait' &&
         forced.threeMouthResolution.payerPlayerIndex === active.payerPlayerIndex &&
         forced.threeMouthResolution.settlementMode === 'self-draw' &&
-        isValidThreeMouthTransfers(
+        isValidSinglePayerTransferTopology(
           forced.transfers,
           active.payerPlayerIndex,
           playerIndex,
@@ -3353,26 +3385,6 @@ function isValidBaseSelfDrawTransfers(
     amounts.add(transfer.amount);
   }
   return payers.size === playerCount - 1 && amounts.size === 1;
-}
-
-function isValidThreeMouthTransfers(
-  transfers: unknown,
-  payerPlayerIndex: number,
-  winnerPlayerIndex: number,
-  playerCount: number,
-): transfers is readonly ScoreTransfer[] {
-  if (!Array.isArray(transfers) || transfers.length !== playerCount - 1) return false;
-  let amount: number | null = null;
-  return transfers.every((transfer) => {
-    if (
-      !isValidScoreTransfer(transfer, playerCount) ||
-      transfer.fromPlayerIndex !== payerPlayerIndex ||
-      transfer.toPlayerIndex !== winnerPlayerIndex
-    )
-      return false;
-    if (amount === null) amount = transfer.amount;
-    return transfer.amount === amount;
-  });
 }
 
 function sameThreeMouthResolution(

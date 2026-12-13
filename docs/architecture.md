@@ -1,7 +1,7 @@
 # MVP 架构说明
 
 > 当前Sites运行路径为HTTP命令、NDJSON/轮询及D1，早期Socket.IO/SQLite描述作为历史保留。
-> 2026-10-19新增双人已实现，见第20节及[双人模式设计](two-player-mode.md)；真人/实机验收待完成。
+> 2026-12-13 起仅开放四人房；第 20 节的双人实现暂时停用。
 
 ## 四人好友房人机
 
@@ -328,27 +328,34 @@ Socket.IO 只负责传输事件，不负责裁判规则。
 ## 17. 杠后承包花开 / 杠开胡牌边界
 
 - T2 只接受 active package 受益者的合法 `hua-kai` 或 `gang-kai` 自摸；两者必须互斥且与 `SelfDrawProvenance` 一致。普通墙头、初始庄家、非受益者、点炮、抢补杠及损坏来源均拒绝，不降级为普通胡牌。
-- RuleSet 接口与金额不变，仍先生成三家分别付款的三条基础 self-draw transfer；RuleSet 不读取 `gangPackage`。Reducer 在 `hu-resolved` 最终事件快照边界验证三付款人拓扑，只把三条 payer 改为承包人，receiver、amount、顺序、条数、event metadata 与 HandResult 均保持，重复方向不聚合。
+- V1.0.16 起，Reducer 验证承包并只向 RuleSet 传入实际付款人索引；RuleSet 不读取 `gangPackage`。普通自摸仍校验三家各一笔，杠后承包胡则校验一笔承包人向胡家的付款，不能先取整再改付款人。胡牌来源与 HandResult 保持不变。
 - 成功创建承包胡结果和事件时，Reducer 原子增加一次 `packageSettlementCount`；`selfDrawCount` 继续独立增加一次，只有杠开增加 `gangKaiCount`。多个 continuation 事实仍由既有 Match 决策函数统一作一次庄家推进决定，不按事实或 transfer 条数重复推进。
-- `hu-resolved` 保存重定向后的完整 transfer 快照后，Reducer 立即结束手牌并把 active package 清为 none。Match settlement 完全不读取 package，只校验并消费快照；点炮和抢补杠不适用该重定向。下一手统一重置 package、package settlement 与其他局内事实。
+- `hu-resolved` 保存最终 transfer 快照后，Reducer 立即结束手牌并把 active package 清为 none。Match settlement 完全不读取 package，只校验并消费快照；点炮和抢补杠不适用该重定向。下一手统一重置 package、package settlement 与其他局内事实。
 - 非 Hu 实时收入仍走 T1 边界且不增加 `packageSettlementCount`。本节记录当时的实现阶段；当前三嘴、三清和全球实现见下节。
 
 ## 18. V1.0.9 三嘴与联机衔接
 
 - Reducer 为四名玩家分别保存 `tracking | active | invalid`。正式碰、直接明杠和暗杠推进状态；补杠及花杠不新增嘴。下一手重新创建三嘴状态。
 - active 后第四次碰／直接明杠机会改为同一响应窗口中的 `hu`；新摸牌形成暗杠候选改为 `DECLARE_SELF_DRAW_HU`。不建立该次副露，不计该次杠分，不消耗补牌。弃牌特殊胡可 Pass 并记录过手胡；特殊自摸通过合法弃牌放弃，不记录过手胡。active 保持到本手结束。
-- 特殊终局使用 `three-mouth-forced` 结构和 `ThreeMouthHuResolution`，保存真实触发者、来源与承包责任人。RuleSet 生成真实附加牌型、软花明细和三条付款；Match 校验后消费快照，结算不重复计数。多赢家逐人确定付款责任。
+- 特殊终局使用 `three-mouth-forced` 结构和 `ThreeMouthHuResolution`，保存真实触发者、来源与承包责任人。RuleSet 生成真实附加牌型、软花明细和承包三份的一笔付款；Match 校验后消费快照，结算不重复计数。多赢家逐人确定付款责任。
 - 自然胡仍使用真实普通结构。active 不过滤合法普通胡；`packages.ts` 仅对自然对对胡应用三嘴承包，排除抢补杠，并跳过已经具有特殊胡快照的事件。三嘴优先于三清、全球和杠后承包。
-- `forceFourthMeld` 在新规则下只处理三清，保留第四次同类明杠计分后立即结算且不补牌。全球架牌沿用已有追踪，状态复制保留架牌信息。
-- 服务端沿用签名动作令牌，无新增客户端动作。安全视图不公开三嘴内部状态；终局计分记录公开触发者、实际付款者及三份付款，网页显示对应说明。
+- V1.0.15：三清同类第四碰或明杠在弃牌响应时转换为胡/过；先判三嘴，再按点牌者支付三清特殊胡。`hu-resolved` 保存 `three-pure-forced` 结构和 `three-pure` 包子类型，不重复走自然胡转换。`forceFourthMeld` 仅为 V1.0.8 整将兼容保留。全球架牌追踪不变。
+- 服务端沿用签名动作令牌，无新增客户端动作。安全视图不公开三嘴内部状态；终局计分记录公开触发者、实际付款者及三份合计付款，网页显示对应说明。
 - V1.0.8 存档加载时添加内部 `legacyThreeMouth` 标记，原整将继续使用自动第四次碰杠结算；保持响应窗口、分数和回执。新开一将不带标记，采用当前版本。SQLite 与 D1 的所有房间读取入口均接入版本兼容，不清空数据。
+
+### 胡牌实付与计分说明（V1.0.16）
+
+- 按[规则第12.7节](nanjing-mahjong-rules.md#127-胡牌收付向上取整v1016)，南京规则层共用单份公式和向上取整函数。普通胡、抢补杠、特殊胡、自然胡转包子及旧流程强制包子都按最终责任计算；自然胡转包子从最终 evaluation 重算，不复用已取整的普通胡金额。非胡实时转账不变。
+- 每位赢家的每个实际付款人只有一笔胡牌 transfer，四人承包三份和抢补杠均在取整前乘3。Match 只校验并执行快照。`score-explanation.ts` 核对原公式和取整后金额，`formula` 只显示取整前的计算结果，`perPayment`、`payments` 和 `total` 来自实际付款，分差及累计分沿用转账快照；Node 和 Worker 保存同一快照，Web 只展示。无新协议字段，不修改已保存的分数和说明。
 
 ## 19. V1.0.10 七对计分纠正
 
 - 普通七对加分统一来自 `PATTERN_POINTS['seven-pairs'] = 40`，点炮、自摸、抢补杠、地胡叠加与网页逐项说明共用该表；龙七对保持100且不叠加普通七对。
-- V1.0.10修订时，V1.0.9房间加载升级版本标记，手牌、已收集响应、累计分数、历史付款和计分说明快照不重算。当前V1.0.11对V1.0.9/V1.0.10沿用只升级标记的读取方式，下一次未完成手牌的庄家推进使用规则第26章的新判断。V1.0.8只保留三嘴流程兼容，更新后新生成的七对结算同样使用40。
+- V1.0.10修订时，V1.0.9房间加载升级版本标记，手牌、已收集响应、累计分数、历史付款和计分说明快照不重算。V1.0.11对V1.0.9/V1.0.10沿用只升级标记的读取方式，下一次未完成手牌的庄家推进使用规则第26章的新判断。V1.0.8只保留三嘴流程兼容，更新后新生成的七对结算同样使用40。
 
 ## 20. 双人模式架构增量（2026-10-19，已实现）
+
+2026-12-13 下架边界：Web 创建请求不再选择模式。Node Socket.IO 与 Worker HTTP 在命令解析时只允许省略模式或显式指定 `nanjing-open`。没有旧双人房间，无需过渡逻辑。保留游戏核心的模式识别，不改变数据库与计分。后续开发范围见[产品需求第 17 节](product-requirements.md)。
 
 规则依据为[规则规范第29章](nanjing-mahjong-rules.md)，实施契约与验收以
 [双人模式设计](two-player-mode.md)为准。上文固定四人/16庄/三份的内容继续描述原模式，

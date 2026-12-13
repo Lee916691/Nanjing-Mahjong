@@ -192,6 +192,7 @@ test('four-sided table stays readable with full rivers, melds, flowers and a dra
     await expect(page.locator('.action-hint')).not.toContainText('再点这张牌出牌');
     await page.getByRole('button', { name: '规则说明', exact: true }).click();
     const rules = page.getByRole('dialog', { name: '规则说明', exact: true });
+    await expect(rules).toContainText('向上取整至 5 的倍数');
     await rules.getByText('牌面速查', { exact: true }).click();
     await expect(rules.getByText('中、发、白均作花牌', { exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('tile-catalog.png'), fullPage: true });
@@ -282,6 +283,7 @@ test('four-sided table stays readable with full rivers, melds, flowers and a dra
     }
     await expect(page.getByRole('dialog', { name: '本局结算', exact: true })).toBeVisible();
     await expect(page.locator('.hand-result code')).toHaveText('(10+10+6+2)×2=56');
+    await expect(page.locator('.hand-result')).toContainText('每笔 60 分');
     await expect(page.locator('.hand-result')).toContainText('缺一 1 花');
     await expect(page.locator('.result-bottom')).toContainText(/1[345] 秒后自动开始/);
     await page.screenshot({ path: testInfo.outputPath('table-settlement.png'), fullPage: true });

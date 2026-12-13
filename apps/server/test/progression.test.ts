@@ -189,6 +189,7 @@ describe('complete match progression', () => {
         .reverse()
         .find((score) => score.calculation?.winner === winner);
       expect(huScore?.calculation?.formula).toBe('(10+10+2+2)×2=48');
+      expect(huScore?.calculation?.perPayment).toBe(50);
       expect(huScore?.calculation?.terms.at(-1)?.label).toBe('独占 1 花');
       expect(room.match!.cumulativeScores.reduce((a, b) => a + b)).toBe(4000);
       if (turn < 16) {

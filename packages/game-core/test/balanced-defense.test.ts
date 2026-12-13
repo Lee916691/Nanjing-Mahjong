@@ -183,7 +183,7 @@ describe('AI_V1_3_1 locked third mouth', () => {
       Q: 3,
       conversion: 1,
       bigShare: 1,
-      receipt: 372,
+      receipt: 375,
     });
     expect(old.chosen).not.toBe(base.tileId);
     expect(decision.chosen).toBe(base.tileId);
@@ -226,7 +226,7 @@ describe('AI_V1_3_1 locked third mouth', () => {
   it('discounts an open all-pungs route: only its legal branches contribute quality', () => {
     const { o, base, decision, old } = inspect(game('111/33/5566/12', true));
     const m = oneAwayQuality(o, base);
-    expect(m).toMatchObject({ E: 14, Q: 24 / 14, conversion: 6 / 14, bigShare: 1, receipt: 252 });
+    expect(m).toMatchObject({ E: 14, Q: 24 / 14, conversion: 6 / 14, bigShare: 1, receipt: 255 });
     expect(old.chosen).not.toBe(base.tileId);
     expect(decision.chosen).toBe(old.chosen);
   });

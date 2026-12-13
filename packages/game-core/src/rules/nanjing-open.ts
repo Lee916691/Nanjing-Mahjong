@@ -9,6 +9,7 @@ import {
   ordinaryTileFace,
   ordinaryTileFaceKey,
 } from '../hu.js';
+import { category, threePure } from '../meld.js';
 import type { HuStructure } from '../hu.js';
 import {
   NUMBER_TILE_RANKS,
@@ -28,6 +29,7 @@ import type {
   ReactionAvailability,
 } from '../state.js';
 import type {
+  DiscardReactionAvailabilityContext,
   HuEvaluationContext,
   ReactionAvailabilityContext,
   RuleSet,
@@ -52,22 +54,30 @@ export const PATTERN_POINTS: Readonly<Record<HuPattern, number>> = {
   'gang-kai': 20,
 };
 
+export function huPayment(evaluation: PackageEvaluation, shares = 1): number {
+  const patterns = evaluation.patterns.reduce((sum, p) => sum + PATTERN_POINTS[p], 0);
+  const share = (10 + patterns + 2 * (evaluation.hardFlowerCount + evaluation.softFlowerCount)) * 2;
+  return roundHuPayment(share, shares);
+}
+
+/** Rule 12.7: one payment per payer and winner, even when one payer owes three shares. */
+export function roundHuPayment(share: number, shares = 1): number {
+  return Math.ceil((share * shares) / 5) * 5;
+}
+
 export function forcedPackageTransfers(
   evaluation: PackageEvaluation,
   winner: number,
   payer: number,
   playerCount = 4,
 ): ScoreTransfer[] {
-  const amount =
-    2 *
-    (10 +
-      evaluation.patterns.reduce((sum, p) => sum + PATTERN_POINTS[p], 0) +
-      2 * (evaluation.hardFlowerCount + evaluation.softFlowerCount));
-  return Array.from({ length: playerCount - 1 }, () => ({
-    fromPlayerIndex: payer,
-    toPlayerIndex: winner,
-    amount,
-  }));
+  return [
+    {
+      fromPlayerIndex: payer,
+      toPlayerIndex: winner,
+      amount: huPayment(evaluation, playerCount - 1),
+    },
+  ];
 }
 
 export const NANJING_OPEN_RULE_SET: RuleSet = {
@@ -94,29 +104,30 @@ export const NANJING_OPEN_RULE_SET: RuleSet = {
   evaluateHu: evaluateNanjingOpenHu,
   getHuScoreTransfers: (context) => {
     const { source, winnerPlayerIndex, evaluation } = context;
-    if (source === 'self-draw' && context.drawSource === 'initial-dealer') {
-      return otherPlayers(winnerPlayerIndex, context.playerCount).map((payerPlayerIndex) => ({
-        fromPlayerIndex: payerPlayerIndex,
-        toPlayerIndex: winnerPlayerIndex,
-        amount: 1000,
-      }));
-    }
-    const unmultiplied =
-      10 +
-      evaluation.patterns.reduce((total, pattern) => total + PATTERN_POINTS[pattern], 0) +
-      (evaluation.hardFlowerCount + evaluation.softFlowerCount) * 2;
     if (source === 'self-draw') {
+      if (
+        context.packagePayerPlayerIndex !== undefined &&
+        context.drawSource !== 'initial-dealer'
+      ) {
+        return forcedPackageTransfers(
+          evaluation,
+          winnerPlayerIndex,
+          context.packagePayerPlayerIndex,
+          context.playerCount,
+        );
+      }
+      const amount = context.drawSource === 'initial-dealer' ? 1000 : huPayment(evaluation);
       return otherPlayers(winnerPlayerIndex, context.playerCount).map((payerPlayerIndex) => ({
         fromPlayerIndex: payerPlayerIndex,
         toPlayerIndex: winnerPlayerIndex,
-        amount: unmultiplied * 2,
+        amount,
       }));
     }
     return [
       {
         fromPlayerIndex: context.payerPlayerIndex,
         toPlayerIndex: winnerPlayerIndex,
-        amount: unmultiplied * (source === 'rob-bu-gang' ? 6 : 2),
+        amount: huPayment(evaluation, source === 'rob-bu-gang' ? 3 : 1),
       },
     ];
   },
@@ -216,10 +227,6 @@ function getThreeMouthForcedHuResolution(
     softFlowerItems,
   };
   const evaluation = playerCount === 2 ? withSelfDrawFlowers(baseEvaluation) : baseEvaluation;
-  const unmultiplied =
-    10 +
-    patterns.reduce((total, pattern) => total + PATTERN_POINTS[pattern], 0) +
-    (evaluation.hardFlowerCount + evaluation.softFlowerCount) * 2;
   const threeMouthResolution = {
     triggerSource: context.trigger,
     triggerPlayerIndex:
@@ -230,11 +237,12 @@ function getThreeMouthForcedHuResolution(
   };
   return {
     evaluation,
-    transfers: Array.from({ length: context.playerCount - 1 }, () => ({
-      fromPlayerIndex: context.payerPlayerIndex,
-      toPlayerIndex: context.winnerPlayerIndex,
-      amount: unmultiplied * 2,
-    })),
+    transfers: forcedPackageTransfers(
+      evaluation,
+      context.winnerPlayerIndex,
+      context.payerPlayerIndex,
+      context.playerCount,
+    ),
     threeMouthResolution,
   };
 }
@@ -461,6 +469,52 @@ function hasOnlyKeys(value: Record<string, unknown>, keys: readonly string[]): b
   return actual.length === keys.length && actual.every((key) => keys.includes(key));
 }
 
+// Determine the original legal claims before converting either one into a single hu.
+export function discardClaims(
+  context: DiscardReactionAvailabilityContext,
+  target: OrdinaryHandTile,
+) {
+  const matching = context.responderConcealedTiles.filter((tile) =>
+    isSameOrdinaryTileFace(tile, target),
+  );
+  const peng = !context.responderDiHuDeclaration && matching.length >= 2;
+  const mingGang =
+    matching.length >= 3 &&
+    context.canDrawFromWallTail &&
+    (!context.responderDiHuDeclaration || preservesDiHuWaitAfterMingGang(context, target));
+  const pureOpportunity =
+    (peng || mingGang) &&
+    !context.legacyThreeMouth &&
+    context.responderMelds.length === 3 &&
+    matching.length <= 3 &&
+    new Set([...matching.map((t) => t.id), target.id]).size === matching.length + 1 &&
+    threePure(context.responderMelds) === category(target);
+  const specialResponses: ReactionAvailability['responseTypes'] | null = pureOpportunity
+    ? context.responderPassHu
+      ? ['pass']
+      : ['pass', 'hu']
+    : null;
+  return { peng, mingGang, specialResponses };
+}
+
+export function evaluateThreePureDiscard(context: HuEvaluationContext): HuEvaluation {
+  const structure: HuStructure = { type: 'three-pure-forced' };
+  const patterns: HuPattern[] = [];
+  if (context.melds.every((m) => m.type !== 'peng')) patterns.push('men-qing');
+  patterns.push('global-single-wait', 'pure-one-suit');
+  if (!context.flowers.length) patterns.push('no-flower');
+  if (isApplicableDiHuDeclaration(context)) patterns.push('di-hu');
+  const softFlowerItems = softFlowerBreakdown(context, structure, patterns, false);
+  const evaluation = {
+    structure,
+    patterns,
+    hardFlowerCount: context.flowers.length,
+    softFlowerItems,
+    softFlowerCount: softFlowerItems.reduce((sum, item) => sum + item.count, 0),
+  };
+  return context.playerCount === 2 ? withSelfDrawFlowers(evaluation) : evaluation;
+}
+
 function getNanjingOpenAvailableReactions(
   context: ReactionAvailabilityContext,
 ): ReactionAvailability {
@@ -471,6 +525,14 @@ function getNanjingOpenAvailableReactions(
         ? null
         : context.discardedTile
       : context.targetTile;
+  const claims =
+    context.source === 'discard' && targetTile ? discardClaims(context, targetTile) : null;
+  if (claims?.specialResponses)
+    return {
+      playerIndex: context.responderPlayerIndex,
+      seat: context.responderSeat,
+      responseTypes: claims.specialResponses,
+    };
   const payerPlayerIndex =
     context.source === 'discard' ? context.fromPlayerIndex : context.declarerPlayerIndex;
 
@@ -494,19 +556,8 @@ function getNanjingOpenAvailableReactions(
     responseTypes.push('hu');
   }
 
-  if (context.source === 'discard' && targetTile) {
-    const matchingTileCount = context.responderConcealedTiles.filter((tile) =>
-      isSameOrdinaryTileFace(tile, targetTile),
-    ).length;
-    if (!context.responderDiHuDeclaration && matchingTileCount >= 2) responseTypes.push('peng');
-    if (
-      matchingTileCount >= 3 &&
-      context.canDrawFromWallTail &&
-      (!context.responderDiHuDeclaration || preservesDiHuWaitAfterMingGang(context, targetTile))
-    ) {
-      responseTypes.push('ming-gang');
-    }
-  }
+  if (claims?.peng) responseTypes.push('peng');
+  if (claims?.mingGang) responseTypes.push('ming-gang');
 
   return {
     playerIndex: context.responderPlayerIndex,

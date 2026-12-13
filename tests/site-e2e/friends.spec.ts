@@ -6,7 +6,8 @@ test('the home page opens separate create and join forms', async ({ page }, info
   await expect(page.locator('form')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('jinling-home.png') });
   await page.getByRole('button', { name: '创建房间', exact: true }).click();
-  await expect(page.getByLabel('玩法模式')).toHaveValue('nanjing-open');
+  await expect(page.getByRole('combobox')).toHaveCount(0);
+  await expect(page.locator('form')).not.toContainText('双人');
   await expect(page.getByLabel('自定义房间号（可选）')).toBeVisible();
   await page.screenshot({ path: info.outputPath('jinling-create.png') });
   await page.getByRole('button', { name: '返回首页' }).click();

@@ -1,5 +1,9 @@
 # Repository Guidelines
 
+## Current Product Scope / 当前开发范围
+
+**后续更新默认只面向四人。** 双人模式已暂时下架。除非用户明确要求恢复或专门处理双人模式，否则新增功能、规则调整、界面和验收均以四人敞开头（含人机补位）为准，不为双人模式同步开发或新增对应测试。保留已有双人实现，不重新开放入口，也不要求双人功能对齐或专项验收。历史双人设计不构成当前需求，详见 [产品需求第 17 节](docs/product-requirements.md)。
+
 ## Project Structure & Module Organization
 
 This TypeScript monorepo uses npm workspaces:

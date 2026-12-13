@@ -69,7 +69,7 @@ export function settlementRoom(
           : player,
     );
     apply(room, { type: 'DISCARD_TILE', tileId: 'wan-4-1' });
-    room.reactions['1'] = 'ming-gang';
+    room.reactions['1'] = 'hu';
   } else {
     room = buGangRoom();
     if (mode === 'discard') apply(room, { type: 'DISCARD_TILE', tileId: 'wan-7-4' });

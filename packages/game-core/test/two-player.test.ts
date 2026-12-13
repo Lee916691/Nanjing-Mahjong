@@ -203,7 +203,7 @@ describe('two-player Nanjing open mode', () => {
     },
   );
 
-  it('pays seven pairs 128 on discard and 136 on self draw with one transfer', () => {
+  it('pays seven pairs 130 on discard and 140 on self draw with one transfer', () => {
     const state = waiting();
     const rules = getRuleSet(duo);
     const context = {
@@ -224,7 +224,7 @@ describe('two-player Nanjing open mode', () => {
         payerPlayerIndex: 0,
         evaluation,
       }),
-    ).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 128 }]);
+    ).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 130 }]);
     const match = applyGameActionToMatch(
       {
         ...createMatch({ ruleSetId: duo }),
@@ -234,7 +234,7 @@ describe('two-player Nanjing open mode', () => {
       },
       { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 1 },
     );
-    expect(match.cumulativeScores).toEqual([864, 1136]);
+    expect(match.cumulativeScores).toEqual([860, 1140]);
     expect(match.currentHand.result).toMatchObject({
       source: 'self-draw',
       winner: {
@@ -253,9 +253,9 @@ describe('two-player Nanjing open mode', () => {
     });
     const event = resolved.pendingScoringEvents.find((entry) => entry.type === 'hu-resolved')!;
     expect(explainNanjingScore(event, duo)).toMatchObject({
-      perPayment: 136,
+      perPayment: 140,
       payments: 1,
-      total: 136,
+      total: 140,
       terms: expect.arrayContaining([{ label: '自摸加花 2 花', points: 4 }]),
     });
   });
@@ -283,7 +283,7 @@ describe('two-player Nanjing open mode', () => {
       payerPlayerIndex: 0,
       evaluation,
     });
-    expect(transfers).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 108 }]);
+    expect(transfers).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 110 }]);
   });
 
   it.each([
@@ -323,8 +323,8 @@ describe('two-player Nanjing open mode', () => {
     expect(ended.phase).toBe('ended');
     expect(ended.players[1]!.melds).toHaveLength(3);
     const event = scoreEvent(ended);
-    expect(event.transfers).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 196 }]);
-    expect(explainNanjingScore(event, duo)).toMatchObject({ payments: 1, total: 196 });
+    expect(event.transfers).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 200 }]);
+    expect(explainNanjingScore(event, duo)).toMatchObject({ payments: 1, total: 200 });
     expect(ended.handProgressFacts.packageSettlementCount).toBe(1);
     const match = completeCurrentHand({
       ...createMatch({ ruleSetId: duo }),
@@ -332,7 +332,7 @@ describe('two-player Nanjing open mode', () => {
       currentHandStatus: 'playing',
       currentHand: ended,
     });
-    expect(match.cumulativeScores).toEqual([804, 1196]);
+    expect(match.cumulativeScores).toEqual([800, 1200]);
     expect(match.dealerIndex).toBe(0);
     expect(applyAction(ended, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 1 })).toBe(ended);
   });
@@ -356,7 +356,7 @@ describe('two-player Nanjing open mode', () => {
   });
 
   it.each(['peng', 'ming-gang'] as const)(
-    'retains three-pure %s order when three-mouth is invalid',
+    'converts three-pure %s to one self-draw payment when three-mouth is invalid',
     (kind) => {
       const winning = ordinary(`wan-4-${kind === 'peng' ? 3 : 4}`);
       const hand = (
@@ -365,28 +365,34 @@ describe('two-player Nanjing open mode', () => {
           : ['wan-4-1', 'wan-4-2', 'wan-4-3', 'wan-5-1']
       ).map(ordinary);
       const melds = ['wan-1', 'wan-2', 'wan-3'].map((face, index) => peng(face, index, 'an-gang'));
-      const ended = claim(packageState(melds, hand, winning, false), winning, kind);
+      const ended = claim(packageState(melds, hand, winning, false), winning, 'hu');
       expect(ended.result).toMatchObject({
-        type: 'package',
-        kind: 'three-pure',
-        evaluation: {
-          softFlowerItems: expect.arrayContaining([{ kind: 'self-draw', count: 2 }]),
-        },
+        type: 'win',
+        source: 'discard',
+        winners: [
+          {
+            packageKind: 'three-pure',
+            evaluation: {
+              softFlowerItems: [
+                { kind: 'concealed-kong', count: 6 },
+                { kind: 'self-draw', count: 2 },
+              ],
+            },
+          },
+        ],
       });
       const event = scoreEvent(ended);
-      expect(event.transfers).toEqual([
-        { fromPlayerIndex: 0, toPlayerIndex: 1, amount: kind === 'peng' ? 300 : 324 },
-      ]);
+      expect(event.transfers).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 320 }]);
       expect(
         ended.pendingScoringEvents.filter((entry) => entry.type === 'ming-gang-created'),
-      ).toHaveLength(kind === 'ming-gang' ? 1 : 0);
+      ).toHaveLength(0);
       const completed = completeCurrentHand({
         ...createMatch({ ruleSetId: duo }),
         status: 'playing',
         currentHandStatus: 'playing',
         currentHand: ended,
       });
-      expect(completed.cumulativeScores).toEqual(kind === 'peng' ? [700, 1300] : [656, 1344]);
+      expect(completed.cumulativeScores).toEqual([680, 1320]);
     },
   );
 
@@ -413,7 +419,7 @@ describe('two-player Nanjing open mode', () => {
         winning,
       );
       expect(scoreEvent(ended).transfers).toEqual([
-        { fromPlayerIndex: 0, toPlayerIndex: 1, amount: active ? 220 : 212 },
+        { fromPlayerIndex: 0, toPlayerIndex: 1, amount: active ? 220 : 215 },
       ]);
       expect(ended.handProgressFacts.packageSettlementCount).toBe(active ? 1 : 0);
       expect(
@@ -423,7 +429,7 @@ describe('two-player Nanjing open mode', () => {
           currentHandStatus: 'playing',
           currentHand: ended,
         }).cumulativeScores,
-      ).toEqual(active ? [780, 1220] : [788, 1212]);
+      ).toEqual(active ? [780, 1220] : [785, 1215]);
     },
   );
 
@@ -497,7 +503,7 @@ describe('two-player Nanjing open mode', () => {
         expect(evaluation.softFlowerItems?.filter((item) => item.kind === 'self-draw')).toEqual([
           { kind: 'self-draw', count: 2 },
         ]);
-        expect(transfers[0]!.amount).toBe(drawSource === 'flower-replacement' ? 156 : 176);
+        expect(transfers[0]!.amount).toBe(drawSource === 'flower-replacement' ? 160 : 180);
       }
     }
   });
@@ -541,7 +547,7 @@ describe('two-player Nanjing open mode', () => {
       expect(resolved.phase).toBe('ended');
       const event = scoreEvent(resolved);
       expect(event.transfers).toEqual([
-        { fromPlayerIndex: 0, toPlayerIndex: 1, amount: source === 'ming-gang-tail' ? 104 : 84 },
+        { fromPlayerIndex: 0, toPlayerIndex: 1, amount: source === 'ming-gang-tail' ? 105 : 85 },
       ]);
       expect(resolved.handProgressFacts.packageSettlementCount).toBe(1);
       expect(resolved.gangPackage).toEqual({ status: 'none' });

@@ -56,7 +56,8 @@ export type HuStructure =
   | StandardHuStructure
   | SevenPairsHuStructure
   | DragonSevenPairsHuStructure
-  | ThreeMouthForcedHuStructure;
+  | ThreeMouthForcedHuStructure
+  | { readonly type: 'three-pure-forced' };
 
 const FACE_KEYS = [
   ...NUMBER_TILE_SUITS.flatMap((suit) => NUMBER_TILE_RANKS.map((rank) => `${suit}-${rank}`)),
@@ -250,6 +251,7 @@ export const HU_PATTERNS: readonly HuPattern[] = [
 
 export function isValidHuStructure(value: unknown): value is HuStructure {
   if (!isRecord(value)) return false;
+  if (value.type === 'three-pure-forced') return hasExactKeys(value, ['type']);
   if (value.type === 'three-mouth-forced') {
     return (
       hasExactKeys(value, ['type', 'trigger']) &&
@@ -334,6 +336,15 @@ export function isValidHuEvaluation(value: unknown): value is HuEvaluation {
     value.isBiXiaHu === undefined
   ))
     return false;
+  if (value.structure.type === 'three-pure-forced') {
+    return (
+      value.patterns.includes('global-single-wait') &&
+      value.patterns.includes('pure-one-suit') &&
+      value.patterns.every((pattern) =>
+        ['men-qing', 'global-single-wait', 'pure-one-suit', 'no-flower', 'di-hu'].includes(pattern),
+      )
+    );
+  }
   if (value.structure.type === 'three-mouth-forced') {
     const forcedPattern = value.patterns.includes('global-single-wait')
       ? 'global-single-wait'
@@ -425,7 +436,7 @@ export function isValidHandResult(value: unknown, playerCount: number): value is
       isValidHuEvaluation(value.winner.evaluation) &&
       hasValidPackageKind(value.winner.packageKind) &&
       hasValidModeFlowers(value.winner.evaluation, playerCount, true) &&
-      hasValidThreeMouthMetadata(
+      hasValidForcedHuMetadata(
         value.winner,
         value.winner.evaluation,
         playerCount,
@@ -481,7 +492,7 @@ export function isValidHandResult(value: unknown, playerCount: number): value is
       ) ||
       (isRecord(winner.threeMouthResolution) &&
         winner.threeMouthResolution.triggerPlayerIndex !== orderingOriginPlayerIndex) ||
-      !hasValidThreeMouthMetadata(
+      !hasValidForcedHuMetadata(
         winner,
         winner.evaluation,
         playerCount,
@@ -535,7 +546,7 @@ export function isValidPendingHuScoringEvent(
       value.winners === undefined &&
       value.amount === undefined &&
       value.multiplier === undefined &&
-      hasValidThreeMouthMetadata(
+      hasValidForcedHuMetadata(
         value,
         value.evaluation,
         playerCount,
@@ -553,7 +564,7 @@ export function isValidPendingHuScoringEvent(
     value.winners === undefined &&
     isPlayerIndex(value.payerPlayerIndex, playerCount) &&
     value.winnerPlayerIndex !== value.payerPlayerIndex &&
-    hasValidThreeMouthMetadata(
+    hasValidForcedHuMetadata(
       value,
       value.evaluation,
       playerCount,
@@ -613,7 +624,7 @@ function hasValidModeFlowers(
   return expected ? bonus.length === 1 && bonus[0].count === 2 : bonus.length === 0;
 }
 
-function hasValidThreeMouthMetadata(
+function hasValidForcedHuMetadata(
   value: Record<string, unknown>,
   evaluation: HuEvaluation,
   playerCount: number,
@@ -621,6 +632,8 @@ function hasValidThreeMouthMetadata(
   topLevelPayerPlayerIndex: unknown,
 ): boolean {
   const metadata = value.threeMouthResolution;
+  if (evaluation.structure.type === 'three-pure-forced')
+    return source === 'discard' && value.packageKind === 'three-pure' && metadata === undefined;
   if (evaluation.structure.type !== 'three-mouth-forced') return metadata === undefined;
   if (!isRecord(metadata) || source === 'rob-bu-gang') return false;
   const expectedTrigger = evaluation.structure.trigger;

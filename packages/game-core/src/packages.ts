@@ -1,5 +1,6 @@
 import type { GameAction } from './actions.js';
 import type { Meld } from './meld.js';
+import { category, threePure } from './meld.js';
 import type {
   GameState,
   HuEvaluation,
@@ -11,8 +12,9 @@ import type {
   SoftFlowerItem,
 } from './state.js';
 import { ordinaryTileFace, ordinaryTileFaceKey, HU_PATTERNS } from './hu.js';
-import { getRuleSet } from './rules/index.js';
 import { forcedPackageTransfers, withSelfDrawFlowers } from './rules/nanjing-open.js';
+export { threePure } from './meld.js';
+
 export interface GlobalRack {
   tile: OrdinaryHandTile;
   wait: OrdinaryTileFace;
@@ -25,13 +27,6 @@ export function threeMouth(melds: readonly Meld[]): number | null {
     first.filter((m) => m.type !== 'an-gang').map((m) => m.fromPlayerIndex),
   );
   return suppliers.size === 1 && !suppliers.has(undefined) ? [...suppliers][0]! : null;
-}
-const category = (tile: OrdinaryHandTile): string =>
-  tile.category === 'wind' ? 'wind' : tile.suit;
-export function threePure(melds: readonly Meld[]): string | null {
-  if (melds.length < 3 || !melds[0]?.tiles[0]) return null;
-  const group = category(melds[0].tiles[0]);
-  return melds.every((m) => m.tiles.every((t) => category(t) === group)) ? group : null;
 }
 export function updateRacks(before: GameState, after: GameState, action: GameAction): GameState {
   if (before === after) return after;
@@ -74,7 +69,8 @@ export function packageNaturalWins(before: GameState, after: GameState): GameSta
   const packageKinds = new Map<number, 'three-mouth' | 'three-pure' | 'global'>();
   let newPackages = 0;
   const events: PendingScoringEvent[] = after.pendingScoringEvents.map((event) => {
-    if (event.type !== 'hu-resolved' || event.threeMouthResolution) return event;
+    if (event.type !== 'hu-resolved' || event.threeMouthResolution || event.packageKind)
+      return event;
     const player = before.players[event.winnerPlayerIndex]!;
     const tracked = before.threeMouthState[event.winnerPlayerIndex];
     const locked = before.legacyThreeMouth
@@ -129,15 +125,12 @@ export function packageNaturalWins(before: GameState, after: GameState): GameSta
     packageKinds.set(event.winnerPlayerIndex, packageKind);
     // A gang package may already have marked this self-draw. Higher-priority replacement counts once.
     if (!(event.source === 'self-draw' && before.gangPackage.status === 'active')) newPackages++;
-    const transfers = getRuleSet(before.ruleSetId)
-      .getHuScoreTransfers({
-        source: 'self-draw',
-        drawSource: 'wall-head',
-        winnerPlayerIndex: event.winnerPlayerIndex,
-        playerCount: before.players.length,
-        evaluation,
-      })
-      .map((t) => ({ ...t, fromPlayerIndex: payer! }));
+    const transfers = forcedPackageTransfers(
+      evaluation,
+      event.winnerPlayerIndex,
+      payer,
+      before.players.length,
+    );
     return { ...event, evaluation, transfers, packageKind };
   });
   if (evaluations.size === 0) return after;
@@ -194,6 +187,7 @@ export function forcedPatterns(
   );
 }
 
+/** Only used for an already-running V1.0.8 match. */
 export function forceFourthMeld(before: GameState, after: GameState): GameState {
   if (before === after || before.phase !== 'playing') return after;
   for (let index = 0; index < after.players.length; index++) {
@@ -207,7 +201,7 @@ export function forceFourthMeld(before: GameState, after: GameState): GameState 
       !['peng', 'ming-gang', 'an-gang'].includes(meld.type)
     )
       continue;
-    const mouth = before.legacyThreeMouth ? threeMouth(old.melds) : null,
+    const mouth = threeMouth(old.melds),
       pure = threePure(old.melds);
     const pureTrigger =
       pure !== null && meld.type !== 'an-gang' && meld.tiles.every((t) => category(t) === pure);

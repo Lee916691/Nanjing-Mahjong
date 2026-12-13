@@ -34,7 +34,7 @@ describe('hand result summary and snapshots', () => {
     ['rob-bu-gang', '抢补杠胡', [1, 2, 3]],
     ['draw', '流局', []],
     ['three-mouth', '点炮胡', [1]],
-    ['three-pure', '三清胡牌', [1]],
+    ['three-pure', '点炮胡', [1]],
   ] as const)('shows authoritative %s outcome and every winner', (mode, title, winners) => {
     const room = state(mode);
     const html = render(room);
@@ -54,6 +54,22 @@ describe('hand result summary and snapshots', () => {
       );
       expect(card).toContain(`累计分：${room.players[seat]!.score} 分`);
     }
+  });
+
+  it('shows the original three-pure formula and one rounded transfer for all three shares', () => {
+    const room = state('three-pure');
+    expect(room.tableEvents.find((e) => e.type === 'hu')?.summary).toBe('三清胡牌');
+    expect(room.scores).toMatchObject([
+      {
+        transfers: [{ from: 2, to: 1, amount: 1060 }],
+        calculation: { payments: 1, perPayment: 1060, total: 1060 },
+      },
+    ]);
+    const html = render(room);
+    expect(html).toContain('×2×3=1056</code>');
+    expect(html).toContain('每笔 1060 分');
+    expect(html).toContain('+1060 分（增加）');
+    expect(html).toContain('-1060 分（减少）');
   });
 
   it('uses the settled delta directly instead of recalculating from amounts or a cropped ledger', () => {

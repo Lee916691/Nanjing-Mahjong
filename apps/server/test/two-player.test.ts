@@ -24,7 +24,7 @@ describe('two-player authoritative rooms and archives', () => {
   it('uses exactly two real members and exposes mode without private opponent data', () => {
     const value = room();
     expect(value.format).toBe(2);
-    expect(value.rules).toBe('V1.0.13');
+    expect(value.rules).toBe('V1.0.16');
     expect(value.members).toHaveLength(2);
     expect(value.match!.currentHand.players).toHaveLength(2);
     for (const session of online) {
@@ -131,6 +131,18 @@ describe('two-player authoritative rooms and archives', () => {
     }
   });
 
+  it('keeps existing duo scores and hand unchanged on a V1.0.15 upgrade', () => {
+    const saved = room();
+    saved.rules = 'V1.0.15';
+    saved.scores.push({
+      hand: 1,
+      reason: 'self-draw',
+      transfers: [{ from: 0, to: 1, amount: 136 }],
+    });
+    saved.match = { ...saved.match!, cumulativeScores: [864, 1136] };
+    expect(restoreRoomRules(structuredClone(saved))).toEqual({ ...saved, rules: 'V1.0.16' });
+  });
+
   it('upgrades an old two-player room and restores a paid four-winds confirmation', () => {
     const value = room();
     const seat = prepareTwoPlayerWin(value);
@@ -151,7 +163,7 @@ describe('two-player authoritative rooms and archives', () => {
     value.rules = 'V1.0.12';
     const previousScores = structuredClone(value.scores);
     const updated = restoreRoomRules(JSON.parse(JSON.stringify(value)));
-    expect(updated.rules).toBe('V1.0.13');
+    expect(updated.rules).toBe('V1.0.16');
     expect(updated.scores).toEqual(previousScores);
     expect(updated.match!.currentHand).toEqual(game);
 

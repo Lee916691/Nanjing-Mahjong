@@ -1,5 +1,5 @@
 import type { PendingScoringEvent, PackageEvaluation, HuPattern, SoftFlowerKind } from './state.js';
-import { PATTERN_POINTS } from './rules/nanjing-open.js';
+import { PATTERN_POINTS, roundHuPayment } from './rules/nanjing-open.js';
 import type { RuleSetId } from './rules/RuleSet.js';
 
 export interface ScoreBreakdown {
@@ -81,11 +81,24 @@ export function explainNanjingScore(
       factors = [];
     } else {
       terms = huTerms(event.evaluation);
-      if (event.source === 'rob-bu-gang' && !duo) factors.push({ label: '抢补杠', value: 3 });
+      if (!duo) {
+        if (event.source === 'rob-bu-gang') factors.push({ label: '抢补杠', value: 3 });
+        else if (
+          event.packageKind ||
+          event.threeMouthResolution ||
+          (event.source === 'self-draw' &&
+            event.transfers.length === 1 &&
+            event.evaluation.patterns.some(
+              (pattern) => pattern === 'hua-kai' || pattern === 'gang-kai',
+            ))
+        )
+          factors.push({ label: '承包', value: 3 });
+      }
     }
   } else if (event.type === 'package-resolved') {
     winner = event.result.winnerPlayerIndex;
     terms = huTerms(event.result.evaluation);
+    if (!duo) factors.push({ label: '承包', value: 3 });
   } else {
     const label =
       event.type === 'an-gang-created'
@@ -110,15 +123,16 @@ export function explainNanjingScore(
         : 5;
     terms = [{ label, points: base }];
   }
-  const perPayment =
+  const rawPayment =
     terms.reduce((sum, t) => sum + t.points, 0) *
     factors.reduce((product, f) => product * f.value, 1);
+  const perPayment = winner === undefined ? rawPayment : roundHuPayment(rawPayment);
   if (!event.transfers.length || event.transfers.some((t) => t.amount !== perPayment)) return;
   const addition = terms.map((t) => t.points).join('+');
   const formula =
     (terms.length > 1 ? `(${addition})` : addition) +
     factors.map((f) => `×${f.value}`).join('') +
-    `=${perPayment}`;
+    `=${rawPayment}`;
   return {
     terms,
     factors,

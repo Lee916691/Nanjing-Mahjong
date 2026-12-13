@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { roundHuPayment } from '../src/rules/nanjing-open.js';
 import {
   createNanjingMahjongDeck,
   NANJING_OPEN_RULE_SET,
@@ -63,6 +64,38 @@ function event(source: 'discard' | 'rob-bu-gang' | 'self-draw' = 'discard'): Pen
     }),
   };
 }
+describe('V1.0.16 hu payments', () => {
+  it.each([
+    [36, 1, 40],
+    [40, 1, 40],
+    [82, 3, 250],
+    [148, 3, 445],
+    [100, 3, 300],
+  ])('rounds %i × %i shares to %i only after multiplication', (single, shares, amount) => {
+    expect(roundHuPayment(single, shares)).toBe(amount);
+  });
+
+  it('charges three different payers 40 each, not 110 for the whole self-draw', () => {
+    const transfers = NANJING_OPEN_RULE_SET.getHuScoreTransfers({
+      source: 'self-draw',
+      drawSource: 'wall-head',
+      winnerPlayerIndex: 1,
+      playerCount: 4,
+      evaluation: {
+        ...event().evaluation,
+        patterns: [],
+        hardFlowerCount: 4,
+        softFlowerCount: 0,
+        softFlowerItems: [],
+      },
+    });
+    expect(transfers).toEqual(
+      [0, 2, 3].map((fromPlayerIndex) => ({ fromPlayerIndex, toPlayerIndex: 1, amount: 40 })),
+    );
+    expect(transfers.reduce((sum, t) => sum + t.amount, 0)).toBe(120);
+  });
+});
+
 describe('score explanation snapshots', () => {
   it('retains soft-flower sources for a special hu without adding an unperformed kong', () => {
     const resolution = NANJING_OPEN_RULE_SET.getThreeMouthForcedHuResolution({
@@ -111,30 +144,40 @@ describe('score explanation snapshots', () => {
       { label: '缺一 1 花', points: 2 },
     ]);
     expect(breakdown.formula).toBe('(10+10+6+2)×2=56');
-    expect(breakdown.perPayment).toBe(56);
-    expect(breakdown.total).toBe(56);
+    expect(breakdown.perPayment).toBe(60);
+    expect(breakdown.total).toBe(60);
   });
   it('separates the rob-kong multiplier from doubling', () => {
     const b = explainNanjingScore(event('rob-bu-gang'))!;
     expect(b.formula).toBe('(10+10+6+2)×2×3=168');
+    expect(b).toMatchObject({ perPayment: 170, payments: 1, total: 170 });
     expect(b.factors).toEqual([
       { label: '比下胡', value: 2 },
       { label: '抢补杠', value: 3 },
     ]);
   });
-  it('shows three payments for self-draw and redirected packages without multiplying twice', () => {
+  it('distinguishes three individual payments from one payment for three shares', () => {
     const e = event('self-draw'),
       b = explainNanjingScore(e)!;
-    expect(b.perPayment).toBe(56);
+    expect(b.perPayment).toBe(60);
     expect(b.payments).toBe(3);
-    expect(b.total).toBe(168);
+    expect(b.total).toBe(180);
     expect(
       explainNanjingScore({
         ...e,
         packageKind: 'three-mouth',
-        transfers: e.transfers.map((t) => ({ ...t, fromPlayerIndex: 0 })),
-      })?.total,
-    ).toBe(168);
+        transfers: [{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 170 }],
+      }),
+    ).toMatchObject({ formula: '(10+10+6+2)×2×3=168', payments: 1, perPayment: 170, total: 170 });
+  });
+  it('does not invent a package to explain a missing ordinary self-draw payment', () => {
+    const e = event('self-draw');
+    expect(
+      explainNanjingScore({
+        ...e,
+        transfers: [{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 170 }],
+      }),
+    ).toBeUndefined();
   });
   it('keeps heaven win fixed at 1000 per player', () => {
     const e = event('self-draw');
@@ -166,7 +209,7 @@ describe('score explanation snapshots', () => {
   it('does not publish an equation when metadata disagrees with settled transfers', () => {
     const e = event();
     expect(
-      explainNanjingScore({ ...e, transfers: e.transfers.map((t) => ({ ...t, amount: 60 })) }),
+      explainNanjingScore({ ...e, transfers: e.transfers.map((t) => ({ ...t, amount: 65 })) }),
     ).toBeUndefined();
   });
   it('explains a non-hu real-time event from the existing rule amount', () => {

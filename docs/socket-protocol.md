@@ -8,6 +8,8 @@
 > These fields are implemented. Mode-incompatible archives return ROOM_MODE_ARCHIVE_INCOMPATIBLE
 > (HTTP 503, or a final error frame on an already-open stream). Invalid create modes return BAD_REQUEST.
 
+As of 2026-12-13, both transports accept only the default or explicit `nanjing-open` on creation. The suspended `nanjing-open-duo` mode returns `BAD_REQUEST` before any room or receipt is created.
+
 ## Identity
 
 POST /api/session creates or restores a random HttpOnly SameSite=Strict cookie. The response contains only the current room ID. Socket.IO authenticates this cookie; a replacement connection takes over the seat. Clients never send a player index or authoritative game state.

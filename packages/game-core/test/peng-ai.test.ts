@@ -141,9 +141,16 @@ describe('internal V1.1 peng', () => {
     const o = example('11/123456/123/12', 0);
     const r = analyzePeng(o);
     expect(r.pass.shanten).toBe(1);
+    // 56 per payer: a normal self-draw earns 3 × 60, not the packaged 170.
+    expect(r.pass.routes.find((route) => route.name === 'standard')?.reward).toBeCloseTo(
+      (3 * 60 + 3 * 0.25 * 60) / (1 + 3 * 0.25),
+    );
     expect(r.pass.second.branches.length).toBeGreaterThan(1);
-    expect(r.peng?.legalWaits).toHaveLength(1);
-    expect(r.peng?.legalUnknown).toBe(3);
+    const singleWait = r.candidates.find((candidate) => candidate.shanten === 0)!;
+    expect(singleWait.legalWaits).toHaveLength(1);
+    expect(singleWait.legalUnknown).toBe(3);
+    expect(r.peng?.shanten).toBe(1);
+    expect(r.peng!.value).toBeGreaterThan(singleWait.value);
     expect(r.drivers[0]?.metric).toBeTruthy();
   });
   it('prices the four-flower gate separately from closed, seven-pair and exempt routes', () => {
@@ -222,7 +229,7 @@ describe('internal V1.1 peng', () => {
     const forced = analyzePeng(example('1169///', 0, 4, melds));
     expect(forced.terminal).toBe(true);
     expect(forced.plannedDiscard).toBeUndefined();
-    expect(forced.pengValue).toBe(3 * 2 * (10 + 40 + 80 + 8));
+    expect(forced.pengValue).toBe(830); // 276 × 3 = 828 → 830
     const broken = analyzePeng(example('2/11/3/', 9, 4, melds));
     expect(broken.pass.special.pure).toBe('wan');
     expect(broken.peng!.special.pure).toBeNull();
@@ -235,7 +242,8 @@ describe('internal V1.1 peng', () => {
     expect(p.legalWaits[0]!.patterns).toContain('global-single-wait');
     expect(p.legalWaits[0]!.patterns).not.toContain('all-pungs');
     expect(p.special.chance).toBe(0);
-    expect(p.outcomes[0]!.points / p.outcomes[0]!.mass).toBe(3 * 2 * (10 + 80 + 8));
+    // 196 per payer: ordinary self-draw is 3 × 200, a covered discard is 588 → 590.
+    expect(p.outcomes[0]!.points / p.outcomes[0]!.mass).toBe((600 + 3 * 0.25 * 590) / 1.75);
     const depleted = o.knownCounts.slice();
     depleted[10] = depleted[11] = 4;
     const dead = analyzePeng({ ...o, knownCounts: depleted });
@@ -377,7 +385,7 @@ describe('internal V1.1 peng', () => {
         Math.random,
         true,
       );
-      expect(action).toMatchObject({ responseType: active ? 'hu' : 'peng' });
+      expect(action).toMatchObject({ responseType: 'hu' });
       expect(plan).toBeUndefined();
       let next = opened;
       for (const r of opened.reactionWindow!.responderOrder)
@@ -389,14 +397,11 @@ describe('internal V1.1 peng', () => {
         );
       next = applyAction(next, { type: 'RESOLVE_REACTION_WINDOW' });
       expect(next.phase).toBe('ended');
-      expect(next.players[1]!.melds.length).toBe(active ? 3 : 4);
-      if (active) expect(analysis).toBeUndefined();
-      else {
-        const score = next.pendingScoringEvents
-          .flatMap((e) => e.transfers)
-          .reduce((s, t) => s + t.amount, 0);
-        expect(analysis).toMatchObject({ terminal: true, pengValue: score });
-      }
+      expect(next.players[1]!.melds.length).toBe(3);
+      expect(analysis).toBeUndefined();
+      expect(next.pendingScoringEvents[0]).toMatchObject(
+        active ? { threeMouthResolution: { payerPlayerIndex: 0 } } : { packageKind: 'three-pure' },
+      );
     }
   });
 });

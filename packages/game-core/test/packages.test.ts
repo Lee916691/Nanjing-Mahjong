@@ -140,16 +140,13 @@ describe('natural package settlement', () => {
       ],
     };
   }
-  it('three-mouth takes precedence and retains three independently paid shares', () => {
+  it('three-mouth takes precedence and combines three raw shares before rounding', () => {
     const ended = state(),
       before = { ...ended, phase: 'playing' as const, result: undefined, pendingScoringEvents: [] };
     const next = packageNaturalWins(before, ended);
     expect(next.handProgressFacts.packageSettlementCount).toBe(1);
     const event = next.pendingScoringEvents[0]!;
-    expect(event.transfers).toHaveLength(3);
-    expect(event.transfers.every((t) => t.fromPlayerIndex === 0 && t.toPlayerIndex === 1)).toBe(
-      true,
-    );
+    expect(event.transfers).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 435 }]);
     expect(packageNaturalWins(next, next)).toBe(next);
   });
   it('upgrades supplier-discard all-pungs to global without stacking both patterns', () => {
@@ -229,10 +226,12 @@ describe('package scoring combinations', () => {
     winning: TileId,
     payer: number,
     selfDraw = false,
+    hardFlowers = 0,
   ): [GameState, GameState] {
     const base = createGame();
     const winningTile = tile(winning);
-    const player = { ...base.players[1]!, melds, hand: hand.map(tile) };
+    const flowers = deck.filter((t) => t.category === 'flower').slice(0, hardFlowers);
+    const player = { ...base.players[1]!, melds, hand: hand.map(tile), flowers };
     const evaluation = NANJING_OPEN_RULE_SET.evaluateHu({
       ...(selfDraw
         ? { source: 'self-draw' as const, drawSource: 'wall-head' as const }
@@ -242,7 +241,7 @@ describe('package scoring combinations', () => {
       winningTile,
       concealedTiles: player.hand,
       melds,
-      flowers: [],
+      flowers,
       allMelds: melds,
       dealerIndex: 0,
     })!;
@@ -309,9 +308,7 @@ describe('package scoring combinations', () => {
     expect(event.evaluation.patterns).toContain('pure-one-suit');
     expect(event.evaluation.patterns).toContain('global-single-wait');
     expect(event.evaluation.patterns).not.toContain('all-pungs');
-    expect(event.transfers).toEqual(
-      Array.from({ length: 3 }, () => ({ fromPlayerIndex: 2, toPlayerIndex: 1, amount: 320 })),
-    );
+    expect(event.transfers).toEqual([{ fromPlayerIndex: 2, toPlayerIndex: 1, amount: 960 }]);
   });
   it('three-pure self-draw and non-pure discard do not redirect', () => {
     const melds = [meld(1, 0), meld(2, 2), meld(3, 3)];
@@ -322,7 +319,7 @@ describe('package scoring combinations', () => {
   });
   it('global rack range redirects only a matching discard, not self-draw', () => {
     const melds = [meld(1, 0), meld(2, 2), meld(3, 3), meld(4, 0, 'tiao')];
-    const [before, after] = finish(melds, ['tong-7-1'], 'tong-7-2', 2);
+    const [before, after] = finish(melds, ['tong-7-1'], 'tong-7-2', 2, false, 2);
     before.globalRacks = {
       1: {
         tile: tile('tong-5-1'),
@@ -330,7 +327,11 @@ describe('package scoring combinations', () => {
         active: true,
       },
     };
-    expect(packageNaturalWins(before, after).pendingScoringEvents[0]!.transfers).toHaveLength(3);
+    // (10 + 80 + 2 × 2) × 2 × 3 = 564, one payment of 565.
+    expect(packageNaturalWins(before, after).pendingScoringEvents[0]).toMatchObject({
+      packageKind: 'global',
+      transfers: [{ fromPlayerIndex: 2, toPlayerIndex: 1, amount: 565 }],
+    });
     before.globalRacks = { 1: { ...before.globalRacks[1]!, tile: tile('tong-4-1') } };
     expect(packageNaturalWins(before, after)).toBe(after);
     before.globalRacks = {
@@ -392,12 +393,7 @@ describe('fourth kong and special hu timing (V1.0.9)', () => {
       next = applyAction(next, {
         type: 'SUBMIT_REACTION',
         playerIndex: responder.playerIndex,
-        responseType:
-          responder.playerIndex === 1
-            ? threeMouth(state.players[1]!.melds) === null
-              ? 'ming-gang'
-              : 'hu'
-            : 'pass',
+        responseType: responder.playerIndex === 1 ? 'hu' : 'pass',
       });
     return applyAction(next, { type: 'RESOLVE_REACTION_WINDOW' });
   }
@@ -414,11 +410,18 @@ describe('fourth kong and special hu timing (V1.0.9)', () => {
   });
   it('three-pure fourth same-suit ming-gang forces pure global paid by the discarder', () => {
     const next = claim(kongState([0, 2, 3]));
-    if (next.result?.type !== 'package') throw new Error('result');
-    expect(next.result.kind).toBe('three-pure');
-    expect(next.result.payerPlayerIndex).toBe(2);
-    expect(next.result.evaluation.patterns).toContain('pure-one-suit');
-    expect(next.result.evaluation.patterns).toContain('global-single-wait');
+    expect(next.result).toMatchObject({
+      type: 'win',
+      source: 'discard',
+      payerPlayerIndex: 2,
+      winners: [
+        {
+          playerIndex: 1,
+          packageKind: 'three-pure',
+          evaluation: { patterns: expect.arrayContaining(['pure-one-suit', 'global-single-wait']) },
+        },
+      ],
+    });
   });
   it('three-mouth fourth an-gang is replaced by self-draw hu with no gang payment', () => {
     const base = kongState([0, 0, 0], 'tong', 'wan-9-1');
@@ -449,7 +452,7 @@ describe('fourth kong and special hu timing (V1.0.9)', () => {
     expect(next.result?.type).toBe('win');
     expect(next.players[1]!.melds).toHaveLength(3);
     expect(next.pendingScoringEvents.map((e) => e.type)).toEqual(['hu-resolved']);
-    expect(next.pendingScoringEvents[0]!.transfers).toHaveLength(3);
+    expect(next.pendingScoringEvents[0]!.transfers).toHaveLength(1);
     expect(next.wall).toEqual(state.wall);
     expect(next.handProgressFacts.successfulAnGangCount).toBe(0);
   });
@@ -530,7 +533,7 @@ it('three-mouth bu-gang tail hu uses global plus gang-kai once, with the bu-gang
   expect(event.evaluation.patterns).toContain('global-single-wait');
   expect(event.evaluation.patterns).toContain('gang-kai');
   expect(event.evaluation.patterns).not.toContain('all-pungs');
-  expect(event.transfers).toHaveLength(3);
+  expect(event.transfers).toHaveLength(1);
   expect(event.transfers.every((t) => t.fromPlayerIndex === 0)).toBe(true);
   expect(ended.pendingScoringEvents.filter((e) => e.type === 'bu-gang-created')).toHaveLength(1);
   expect(ended.handProgressFacts.packageSettlementCount).toBe(1);

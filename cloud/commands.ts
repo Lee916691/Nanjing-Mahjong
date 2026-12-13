@@ -20,7 +20,6 @@ import {
 } from '../apps/server/src/table.js';
 import type { RoomCommand, RoomEvent } from '@nanjing-mahjong/shared-types';
 import type { CloudRoom } from './store.js';
-import { isRuleSetId } from '@nanjing-mahjong/game-core';
 import type { RuleSetId } from '@nanjing-mahjong/game-core';
 export class PublicError extends Error {
   constructor(
@@ -65,7 +64,8 @@ export function parseCommand(raw: unknown, event?: RoomEvent): RoomCommand {
         ].includes(k),
     ) ||
     !validBotFields(v, event) ||
-    (Object.hasOwn(v, 'ruleSetId') && (event !== 'room:create' || !isRuleSetId(v.ruleSetId))) ||
+    (Object.hasOwn(v, 'ruleSetId') &&
+      (event !== 'room:create' || v.ruleSetId !== 'nanjing-open')) ||
     typeof v.commandId !== 'string' ||
     !/^[\w-]{8,80}$/.test(v.commandId) ||
     (v.roomId !== undefined &&

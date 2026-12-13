@@ -6,6 +6,7 @@ import {
   applyGameActionToMatch,
   completeCurrentHand,
   createGame,
+  explainNanjingScore,
   createMatch,
   createNanjingMahjongDeck,
   getAvailableSelfDrawHu,
@@ -93,9 +94,9 @@ function matchWithHand(hand: GameState, effectiveDealerTurn = 1): MatchState {
 }
 
 const validBaseTransfers = [
-  { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 148 },
-  { fromPlayerIndex: 2, toPlayerIndex: 1, amount: 148 },
-  { fromPlayerIndex: 3, toPlayerIndex: 1, amount: 148 },
+  { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 150 },
+  { fromPlayerIndex: 2, toPlayerIndex: 1, amount: 150 },
+  { fromPlayerIndex: 3, toPlayerIndex: 1, amount: 150 },
 ] satisfies ScoreTransfer[];
 
 const invalidBaseTransferTopologies: readonly [string, unknown][] = [
@@ -108,7 +109,7 @@ const invalidBaseTransferTopologies: readonly [string, unknown][] = [
   ],
   [
     'unequal amounts',
-    [validBaseTransfers[0], { ...validBaseTransfers[1], amount: 150 }, validBaseTransfers[2]],
+    [validBaseTransfers[0], { ...validBaseTransfers[1], amount: 155 }, validBaseTransfers[2]],
   ],
   [
     'duplicate payer',
@@ -159,7 +160,7 @@ const invalidBaseTransferTopologies: readonly [string, unknown][] = [
 afterEach(() => vi.restoreAllMocks());
 
 describe('gang-package Hua Kai / Gang Kai Hu settlement', () => {
-  it('redirects a real MingGang Gang Kai Hu as three preserved 148-point shares', () => {
+  it('settles a real MingGang Gang Kai Hu as 148 × 3 = 444 rounded to 445', () => {
     const afterGang = realMingGangTail();
     expect(afterGang.gangPackage).toEqual({
       status: 'active',
@@ -176,9 +177,7 @@ describe('gang-package Hua Kai / Gang Kai Hu settlement', () => {
 
     const resolved = applyAction(afterGang, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 1 });
     expect(resolved.pendingScoringEvents.at(-1)?.transfers).toEqual([
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 148 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 148 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 148 },
+      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 445 },
     ]);
     expect(resolved.handProgressFacts).toMatchObject({
       packageSettlementCount: 1,
@@ -192,7 +191,13 @@ describe('gang-package Hua Kai / Gang Kai Hu settlement', () => {
       type: 'DECLARE_SELF_DRAW_HU',
       playerIndex: 1,
     });
-    expect(settled.cumulativeScores).toEqual([536, 1464, 1000, 1000]);
+    expect(explainNanjingScore(resolved.pendingScoringEvents.at(-1)!)).toMatchObject({
+      formula: expect.stringMatching(/×2×3=444$/),
+      perPayment: 445,
+      payments: 1,
+      total: 445,
+    });
+    expect(settled.cumulativeScores).toEqual([535, 1465, 1000, 1000]);
     expect(settled.cumulativeScores.reduce((sum, score) => sum + score, 0)).toBe(4000);
     const completed = completeCurrentHand(settled);
     expect(completed.dealerIndex).toBe(0);
@@ -200,7 +205,7 @@ describe('gang-package Hua Kai / Gang Kai Hu settlement', () => {
     expect(completed.completedHands[0]?.reason).toBe('special-no-dealer-advance');
   });
 
-  it('redirects a real MingGang replacement-chain Hua Kai as three 72-point shares', () => {
+  it('settles a real MingGang replacement-chain Hua Kai as 72 × 3 = 216 rounded to 220', () => {
     const afterGang = realMingGangTail([ordinary(winningTileId), flower('season-spring-1')]);
     expect(afterGang.gangPackage.status).toBe('active');
     expect(afterGang.selfDrawProvenance).toEqual({
@@ -215,9 +220,7 @@ describe('gang-package Hua Kai / Gang Kai Hu settlement', () => {
 
     const resolved = applyAction(afterGang, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 1 });
     expect(resolved.pendingScoringEvents.at(-1)?.transfers).toEqual([
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 72 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 72 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 72 },
+      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 220 },
     ]);
     expect(resolved.handProgressFacts).toMatchObject({
       packageSettlementCount: 1,
@@ -230,7 +233,7 @@ describe('gang-package Hua Kai / Gang Kai Hu settlement', () => {
       type: 'DECLARE_SELF_DRAW_HU',
       playerIndex: 1,
     });
-    expect(settled.cumulativeScores).toEqual([764, 1236, 1000, 1000]);
+    expect(settled.cumulativeScores).toEqual([760, 1240, 1000, 1000]);
     expect(settled.cumulativeScores.reduce((sum, score) => sum + score, 0)).toBe(4000);
   });
 
@@ -238,9 +241,9 @@ describe('gang-package Hua Kai / Gang Kai Hu settlement', () => {
     const afterGang = { ...realMingGangTail(), gangPackage: { status: 'none' as const } };
     const resolved = applyAction(afterGang, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 1 });
     expect(resolved.pendingScoringEvents.at(-1)?.transfers).toEqual([
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 148 },
-      { fromPlayerIndex: 2, toPlayerIndex: 1, amount: 148 },
-      { fromPlayerIndex: 3, toPlayerIndex: 1, amount: 148 },
+      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 150 },
+      { fromPlayerIndex: 2, toPlayerIndex: 1, amount: 150 },
+      { fromPlayerIndex: 3, toPlayerIndex: 1, amount: 150 },
     ]);
     expect(resolved.handProgressFacts).toMatchObject({
       packageSettlementCount: 0,
@@ -342,10 +345,10 @@ describe('gang-package Hua Kai / Gang Kai Hu settlement', () => {
     expect(mismatched.result).toBeUndefined();
   });
 
-  it('rejects malformed base self-draw transfers transactionally', () => {
+  it('rejects the wrong gang-package payer transactionally', () => {
     const state = realMingGangTail();
     vi.spyOn(NANJING_OPEN_RULE_SET, 'getHuScoreTransfers').mockReturnValue([
-      { fromPlayerIndex: 2, toPlayerIndex: 1, amount: 148 },
+      { fromPlayerIndex: 2, toPlayerIndex: 1, amount: 150 },
     ]);
     expect(applyAction(state, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 1 })).toBe(state);
     expect(state.gangPackage.status).toBe('active');
@@ -353,9 +356,9 @@ describe('gang-package Hua Kai / Gang Kai Hu settlement', () => {
   });
 
   it.each(invalidBaseTransferTopologies)(
-    'rejects corrupt base self-draw topology: %s',
+    'rejects corrupt ordinary self-draw topology: %s',
     (_, transfers) => {
-      const state = realMingGangTail();
+      const state = { ...realMingGangTail(), gangPackage: { status: 'none' as const } };
       const hook = vi
         .spyOn(NANJING_OPEN_RULE_SET, 'getHuScoreTransfers')
         .mockReturnValue(transfers as readonly ScoreTransfer[]);
@@ -373,7 +376,7 @@ describe('gang-package Hua Kai / Gang Kai Hu settlement', () => {
         selfDrawCount: 0,
         gangKaiCount: 0,
       });
-      expect(state.gangPackage.status).toBe('active');
+      expect(state.gangPackage.status).toBe('none');
     },
   );
 

@@ -9,7 +9,7 @@ import {
   nextPlayerIndex,
 } from '../reducer.js';
 import { getRuleSet } from '../rules/index.js';
-import { forcedPackageTransfers } from '../rules/nanjing-open.js';
+import { forcedPackageTransfers, huPayment } from '../rules/nanjing-open.js';
 import { FOUR_COPY_INDEXES } from '../state.js';
 import type { HuEvaluation, HuPattern, OrdinaryHandTile, ThreeMouthPlayerState } from '../state.js';
 import { chooseDiscard, evaluateDiscards, faces, naturalWaits } from './discard.js';
@@ -255,14 +255,18 @@ function routeEstimate(
   const patterns: HuPattern[] = closed ? ['men-qing'] : [];
   if (name !== 'standard') patterns.push(name);
   const hard = name === 'standard' && !closed ? Math.max(4, o.flowers.length) : o.flowers.length;
-  const base = packagePoints(o, patterns, hard);
+  const softFlowerCount = fixedSoft(o);
+  const payment = (patterns: HuPattern[]) =>
+    huPayment({ patterns, hardFlowerCount: hard, softFlowerCount });
+  const base = payment(patterns);
   // Unknown future soft flowers are excluded. No-flower survives only paths with no new flower.
   const noFlower =
     o.flowers.length === 0 && hard === 0
       ? (1 - flowerChance(3, env.remainingFlowers, o.wallCount, env.draws)) *
-        (packagePoints(o, [...patterns, 'no-flower']) - base)
+        (payment([...patterns, 'no-flower']) - base)
       : 0;
-  const reward = ((base + noFlower) * (1 + model.discardOffer)) / (1 + 3 * model.discardOffer);
+  // A self-draw collects three separately rounded payments; each discard collects one.
+  const reward = ((base + noFlower) * (3 + 3 * model.discardOffer)) / (1 + 3 * model.discardOffer);
   const ability =
     distance > env.maxDraws
       ? 0

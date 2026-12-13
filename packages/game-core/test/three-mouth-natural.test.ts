@@ -125,7 +125,7 @@ describe('natural three-mouth wins through the full engine', () => {
       if (pattern === 'global-single-wait')
         expect(event.evaluation.patterns).not.toContain('all-pungs');
       expect(event.packageKind).toBe('three-mouth');
-      expect(event.transfers).toHaveLength(3);
+      expect(event.transfers).toHaveLength(1);
       expect(event.transfers.every((t) => t.fromPlayerIndex === 0 && t.toPlayerIndex === 1)).toBe(
         true,
       );

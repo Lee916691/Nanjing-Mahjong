@@ -51,9 +51,9 @@ function score(source: 'discard' | 'self-draw' | 'rob-bu-gang', faces = ordinary
 }
 describe('V1.0.10 seven pairs scores', () => {
   it.each([
-    ['discard', 128, 1],
-    ['self-draw', 128, 3],
-    ['rob-bu-gang', 384, 1],
+    ['discard', 130, 1],
+    ['self-draw', 130, 3],
+    ['rob-bu-gang', 385, 1],
   ] as const)('%s uses seven pairs +40 and preserves payment topology', (source, amount, count) => {
     const event = score(source);
     expect(event.evaluation.patterns).toEqual(['men-qing', 'seven-pairs']);
@@ -72,9 +72,9 @@ describe('V1.0.10 seven pairs scores', () => {
     expect(explanation.total).toBe(amount * count);
   });
   it.each([
-    [['wan-1', 'wan-4', 'tiao-2', 'tiao-5', 'wan-7', 'wan-8', 'wind-east'], 132],
-    [['wan-1', 'wan-2', 'wan-3', 'wan-4', 'wan-5', 'wan-6', 'wind-east'], 188],
-    [['wan-1', 'wan-2', 'wan-3', 'wan-4', 'wan-5', 'wan-6', 'wan-7'], 208],
+    [['wan-1', 'wan-4', 'tiao-2', 'tiao-5', 'wan-7', 'wan-8', 'wind-east'], 135],
+    [['wan-1', 'wan-2', 'wan-3', 'wan-4', 'wan-5', 'wan-6', 'wind-east'], 190],
+    [['wan-1', 'wan-2', 'wan-3', 'wan-4', 'wan-5', 'wan-6', 'wan-7'], 210],
   ] as const)('keeps actual missing-suit/one-suit additions (%s)', (faces, amount) => {
     expect(score('discard', [...faces]).transfers[0]!.amount).toBe(amount);
   });
@@ -105,6 +105,6 @@ describe('V1.0.10 seven pairs scores', () => {
         playerCount: 4,
         evaluation,
       }),
-    ).toEqual([{ fromPlayerIndex: 1, toPlayerIndex: 0, amount: 248 }]);
+    ).toEqual([{ fromPlayerIndex: 1, toPlayerIndex: 0, amount: 250 }]);
   });
 });

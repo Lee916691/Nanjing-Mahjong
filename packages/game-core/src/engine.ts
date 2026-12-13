@@ -44,10 +44,11 @@ export function applyAction(state: GameState, action: GameAction): GameState {
 }
 
 function dispatch(state: GameState, action: GameAction): GameState {
-  const next = forceFourthMeld(
+  const resolved = packageNaturalWins(
     state,
-    packageNaturalWins(state, updateRacks(state, gameReducer(state, action), action)),
+    updateRacks(state, gameReducer(state, action), action),
   );
+  const next = state.legacyThreeMouth ? forceFourthMeld(state, resolved) : resolved;
   if (next === state) return state;
   if (state.legacyThreeMouth) return { ...next, legacyThreeMouth: true };
   return next.phase === 'ended'

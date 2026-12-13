@@ -5,7 +5,6 @@ import { resolve } from 'node:path';
 import { Server } from 'socket.io';
 import type { Socket } from 'socket.io';
 import type { RoomCommand, RoomEvent, CommandAck } from '@nanjing-mahjong/shared-types';
-import { isRuleSetId } from '@nanjing-mahjong/game-core';
 import { Store, ReceiptConflictError } from './store.js';
 import { createHash } from 'node:crypto';
 import {
@@ -82,7 +81,8 @@ function parse(value: unknown, event: RoomEvent): RoomCommand {
         ].includes(k),
     ) ||
     !validBotFields(v, event) ||
-    (Object.hasOwn(v, 'ruleSetId') && (event !== 'room:create' || !isRuleSetId(v.ruleSetId))) ||
+    (Object.hasOwn(v, 'ruleSetId') &&
+      (event !== 'room:create' || v.ruleSetId !== 'nanjing-open')) ||
     typeof v.commandId !== 'string' ||
     !/^[\w-]{8,80}$/.test(v.commandId) ||
     (v.roomId !== undefined &&

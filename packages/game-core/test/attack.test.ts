@@ -72,8 +72,8 @@ describe('V1.4 offline ordinary attack', () => {
     const a = run(0, { details: true });
     expect(a.chosen).toBe('wind-north-1');
     for (const [tileId, Q, income] of [
-      ['tiao-9-1', 5.25, 304.19],
-      ['wind-north-1', 5.58, 302.87],
+      ['tiao-9-1', 5.25, 305.24],
+      ['wind-north-1', 5.58, 303.58],
     ] as const) {
       const c = a.candidates!.find((v) => v.tileId === tileId)!;
       expect(c.standard).toBe(1);

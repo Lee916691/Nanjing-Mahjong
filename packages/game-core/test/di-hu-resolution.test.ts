@@ -8,6 +8,7 @@ import {
   createMatch,
   createNanjingMahjongDeck,
   evaluateHuStructure,
+  explainNanjingScore,
   getAvailableAnGangs,
   getAvailableBuGangs,
   getAvailableSelfDrawHu,
@@ -297,11 +298,15 @@ describe('Di Hu end-to-end resolution and scoring', () => {
       winnerPlayerIndex: 1,
       payerPlayerIndex: 0,
       winningTile: { id: 'wind-east-2' },
-      transfers: [{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 164 }],
+      transfers: [{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 165 }],
     });
     // Ordinary 104; Di Hu adds 30 before open-head x2, so 104 + 30 x2 = 164.
-    expect(164 - 104).toBe(60);
-    expect(settled.cumulativeScores).toEqual([836, 1164, 1000, 1000]);
+    expect(explainNanjingScore(raw.pendingScoringEvents[0]!)).toMatchObject({
+      formula: expect.stringMatching(/×2=164$/),
+      perPayment: 165,
+      total: 165,
+    });
+    expect(settled.cumulativeScores).toEqual([835, 1165, 1000, 1000]);
     expect(settled.currentHand.pendingScoringEvents).toEqual([]);
     expect(settled.currentHand.phase).toBe('ended');
     expect(settled.currentHand.handProgressFacts).toMatchObject({
@@ -342,9 +347,9 @@ describe('Di Hu end-to-end resolution and scoring', () => {
     expect(raw.players[1]!.hand.filter(({ id }) => id === 'wind-east-2')).toHaveLength(1);
     expect(raw.pendingScoringEvents).toHaveLength(1);
     expect(raw.pendingScoringEvents[0]?.transfers).toEqual([
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 164 },
-      { fromPlayerIndex: 2, toPlayerIndex: 1, amount: 164 },
-      { fromPlayerIndex: 3, toPlayerIndex: 1, amount: 164 },
+      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 165 },
+      { fromPlayerIndex: 2, toPlayerIndex: 1, amount: 165 },
+      { fromPlayerIndex: 3, toPlayerIndex: 1, amount: 165 },
     ]);
     expect(raw.handProgressFacts).toMatchObject({ selfDrawCount: 1, gangKaiCount: 0 });
     const unsettled = { ...match, currentHand: raw };
@@ -352,7 +357,7 @@ describe('Di Hu end-to-end resolution and scoring', () => {
       type: 'DECLARE_SELF_DRAW_HU',
       playerIndex: 1,
     });
-    expect(settled.cumulativeScores).toEqual([836, 1492, 836, 836]);
+    expect(settled.cumulativeScores).toEqual([835, 1495, 835, 835]);
     expect(settled.currentHand.pendingScoringEvents).toEqual([]);
     expect(settled.currentHand.phase).toBe('ended');
     expect(applyAction(raw, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 1 })).toBe(raw);
@@ -379,10 +384,10 @@ describe('Di Hu end-to-end resolution and scoring', () => {
     expect(raw.result.winners[0]!.evaluation.patterns).toContain('di-hu');
     expect(raw.result.winners[1]!.evaluation.patterns).not.toContain('di-hu');
     expect(raw.pendingScoringEvents.map((event) => event.transfers[0])).toEqual([
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 164 },
-      { fromPlayerIndex: 0, toPlayerIndex: 2, amount: 104 },
+      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 165 },
+      { fromPlayerIndex: 0, toPlayerIndex: 2, amount: 105 },
     ]);
-    expect(settled.cumulativeScores).toEqual([732, 1164, 1104, 1000]);
+    expect(settled.cumulativeScores).toEqual([730, 1165, 1105, 1000]);
     expect(settled.currentHand.pendingScoringEvents).toEqual([]);
     expect(completeCurrentHand(settled)).toMatchObject({
       dealerIndex: 0,
@@ -462,14 +467,14 @@ describe('Di Hu end-to-end resolution and scoring', () => {
     });
     expect(raw.pendingScoringEvents).toHaveLength(1);
     expect(raw.pendingScoringEvents[0]?.transfers).toEqual([
-      { fromPlayerIndex: 2, toPlayerIndex: 1, amount: 492 },
+      { fromPlayerIndex: 2, toPlayerIndex: 1, amount: 495 },
     ]);
     expect(raw.players[2]!.melds[0]).toEqual(peng);
     expect(raw.players[2]!.hand.map(({ id }) => id)).not.toContain('wan-7-4');
     expect(raw.wall).toEqual(wallBefore);
     expect(raw.selfDrawProvenance).toBeUndefined();
     expect(raw.pendingScoringEvents.some((event) => event.type === 'bu-gang-created')).toBe(false);
-    expect(settled.cumulativeScores).toEqual([1000, 1492, 508, 1000]);
+    expect(settled.cumulativeScores).toEqual([1000, 1495, 505, 1000]);
     expect(settled.currentHand.pendingScoringEvents).toEqual([]);
     expect(applyAction(raw, { type: 'RESOLVE_REACTION_WINDOW' })).toBe(raw);
     assertScoreConservation(settled.cumulativeScores);
@@ -511,7 +516,7 @@ describe('Di Hu end-to-end resolution and scoring', () => {
     assertScoreConservation(settled.cumulativeScores);
   });
 
-  it('stacks Di Hu with a real flower-replacement Hua Kai and settles 128 per payer', () => {
+  it('stacks Di Hu with a real flower-replacement Hua Kai and settles 130 per payer', () => {
     let match = declaredMatch([['wind-south-1'], standardWaitIds, [], []], [1], {
       headDraws: ['season-spring-1'],
       tailDraws: ['wind-east-2'],
@@ -532,13 +537,13 @@ describe('Di Hu end-to-end resolution and scoring', () => {
     );
     expect(raw.result.winner.evaluation.patterns).not.toContain('gang-kai');
     expect(raw.pendingScoringEvents[0]?.transfers).toEqual([
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 128 },
-      { fromPlayerIndex: 2, toPlayerIndex: 1, amount: 128 },
-      { fromPlayerIndex: 3, toPlayerIndex: 1, amount: 128 },
+      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 130 },
+      { fromPlayerIndex: 2, toPlayerIndex: 1, amount: 130 },
+      { fromPlayerIndex: 3, toPlayerIndex: 1, amount: 130 },
     ]);
     expect(raw.handProgressFacts).toMatchObject({ selfDrawCount: 1, gangKaiCount: 0 });
     const settled = settlePendingScoringEvents({ ...match, currentHand: raw });
-    expect(settled.cumulativeScores).toEqual([872, 1384, 872, 872]);
+    expect(settled.cumulativeScores).toEqual([870, 1390, 870, 870]);
     expect(settled.currentHand.pendingScoringEvents).toEqual([]);
     expect(applyGameActionToMatch(settled, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 1 })).toBe(
       settled,
@@ -574,9 +579,9 @@ describe('Di Hu end-to-end resolution and scoring', () => {
     );
     expect(raw.result.winner.evaluation.patterns).not.toContain('hua-kai');
     expect(raw.pendingScoringEvents[0]?.transfers).toEqual([
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 212 },
-      { fromPlayerIndex: 2, toPlayerIndex: 1, amount: 212 },
-      { fromPlayerIndex: 3, toPlayerIndex: 1, amount: 212 },
+      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 215 },
+      { fromPlayerIndex: 2, toPlayerIndex: 1, amount: 215 },
+      { fromPlayerIndex: 3, toPlayerIndex: 1, amount: 215 },
     ]);
     expect(raw.handProgressFacts).toMatchObject({
       successfulAnGangCount: 1,
@@ -584,7 +589,7 @@ describe('Di Hu end-to-end resolution and scoring', () => {
       gangKaiCount: 1,
     });
     const settled = settlePendingScoringEvents({ ...match, currentHand: raw });
-    expect(settled.cumulativeScores).toEqual([778, 1666, 778, 778]);
+    expect(settled.cumulativeScores).toEqual([775, 1675, 775, 775]);
     expect(applyGameActionToMatch(settled, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 1 })).toBe(
       settled,
     );
@@ -612,7 +617,7 @@ describe('Di Hu final-turn and transactional boundaries', () => {
     match = applyGameActionToMatch(match, { type: 'DISCARD_TILE', tileId: 'wind-east-2' });
     match = respond(match, { 1: 'hu' });
     match = applyGameActionToMatch(match, { type: 'RESOLVE_REACTION_WINDOW' });
-    expect(match.cumulativeScores).toEqual([736, 1264, 1000, 1000]);
+    expect(match.cumulativeScores).toEqual([735, 1265, 1000, 1000]);
     const completed = completeCurrentHand(match);
     expect(completed).toMatchObject({
       dealerIndex: scenario.dealerIndex,
@@ -645,7 +650,7 @@ describe('Di Hu final-turn and transactional boundaries', () => {
     expect(completed).toMatchObject({ dealerIndex: 0, effectiveDealerTurn: 16 });
     expect(completed.completedHands).toHaveLength(16);
     expect(completed.completedHands.at(-1)?.reason).toBe('final-turn-continuation');
-    expect(completed.cumulativeScores).toEqual([836, 1492, 836, 836]);
+    expect(completed.cumulativeScores).toEqual([835, 1495, 835, 835]);
     expect(() => completeCurrentHand(completed)).toThrow(/must be playing/i);
   });
 
@@ -660,7 +665,7 @@ describe('Di Hu final-turn and transactional boundaries', () => {
       const valid = raw.pendingScoringEvents[0] as PendingHuScoringEvent;
       const invalid = {
         ...valid,
-        transfers: [{ fromPlayerIndex: 0, toPlayerIndex: 0, amount: 164 }],
+        transfers: [{ fromPlayerIndex: 0, toPlayerIndex: 0, amount: 165 }],
       } as unknown as PendingHuScoringEvent;
       const events = order === 'valid-first' ? [valid, invalid] : [invalid, valid];
       const match: MatchState = {

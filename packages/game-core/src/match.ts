@@ -226,13 +226,10 @@ export function settlePendingScoringEvents(match: MatchState): MatchState {
       const result = candidate.result;
       if (
         !Array.isArray(candidate.transfers) ||
-        candidate.transfers.length !== playerCount - 1 ||
-        !candidate.transfers.every(
-          (t: Record<string, unknown>) =>
-            t.fromPlayerIndex === result.payerPlayerIndex &&
-            t.toPlayerIndex === result.winnerPlayerIndex &&
-            t.amount === (candidate.transfers as Record<string, unknown>[])[0]?.amount,
-        )
+        candidate.transfers.length !== 1 ||
+        !isRecord(candidate.transfers[0]) ||
+        candidate.transfers[0].fromPlayerIndex !== result.payerPlayerIndex ||
+        candidate.transfers[0].toPlayerIndex !== result.winnerPlayerIndex
       ) {
         throw settlementError('Invalid forced package transfers');
       }
@@ -301,21 +298,24 @@ export function settlePendingScoringEvents(match: MatchState): MatchState {
     }
     if (playerCount === 2 && candidate.transfers.length !== 1)
       throw settlementError('Two-player events require exactly one transfer');
-    if (candidate.type === 'hu-resolved' && candidate.threeMouthResolution !== undefined) {
-      const metadata = candidate.threeMouthResolution;
-      const transfers = candidate.transfers as unknown[];
+    if (
+      candidate.type === 'hu-resolved' &&
+      (candidate.threeMouthResolution !== undefined || candidate.packageKind !== undefined)
+    ) {
+      // Natural three-mouth wins may be triggered by someone other than the locked payer.
+      const payer = isRecord(candidate.threeMouthResolution)
+        ? candidate.threeMouthResolution.payerPlayerIndex
+        : candidate.packageKind === 'three-mouth'
+          ? undefined
+          : candidate.payerPlayerIndex;
+      const [transfer] = candidate.transfers;
       if (
-        !isRecord(metadata) ||
-        transfers.length !== players.length - 1 ||
-        !transfers.every(
-          (transfer) =>
-            isRecord(transfer) &&
-            transfer.fromPlayerIndex === metadata.payerPlayerIndex &&
-            transfer.toPlayerIndex === candidate.winnerPlayerIndex &&
-            transfer.amount === (transfers[0] as Record<string, unknown> | undefined)?.amount,
-        )
+        candidate.transfers.length !== 1 ||
+        !isRecord(transfer) ||
+        (payer !== undefined && transfer.fromPlayerIndex !== payer) ||
+        transfer.toPlayerIndex !== candidate.winnerPlayerIndex
       ) {
-        throw settlementError(`event ${eventIndex} three-mouth transfer topology is invalid`);
+        throw settlementError(`event ${eventIndex} package transfer topology is invalid`);
       }
     }
     candidate.transfers.forEach((transfer: unknown, transferIndex) => {

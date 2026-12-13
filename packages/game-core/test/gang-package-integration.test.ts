@@ -278,11 +278,7 @@ describe('gang package remaining public integration chains', () => {
         type: 'DECLARE_SELF_DRAW_HU',
         playerIndex: 1,
       }).pendingScoringEvents.at(-1)?.transfers,
-    ).toEqual([
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 160 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 160 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 160 },
-    ]);
+    ).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 480 }]);
     match = act(match, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 1 });
     expect(match.cumulativeScores).toEqual([470, 1530, 1000, 1000]);
     expect(match.currentHand.handProgressFacts).toMatchObject({
@@ -333,13 +329,9 @@ describe('gang package remaining public integration chains', () => {
         type: 'DECLARE_SELF_DRAW_HU',
         playerIndex: 1,
       }).pendingScoringEvents.at(-1)?.transfers,
-    ).toEqual([
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 156 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 156 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 156 },
-    ]);
+    ).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 470 }]);
     match = act(match, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 1 });
-    expect(match.cumulativeScores).toEqual([492, 1508, 1000, 1000]);
+    expect(match.cumulativeScores).toEqual([490, 1510, 1000, 1000]);
     expect(match.currentHand.handProgressFacts).toMatchObject({
       packageSettlementCount: 1,
       selfDrawCount: 1,
@@ -369,13 +361,9 @@ describe('gang package remaining public integration chains', () => {
         type: 'DECLARE_SELF_DRAW_HU',
         playerIndex: 1,
       }).pendingScoringEvents.at(-1)?.transfers,
-    ).toEqual([
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 208 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 208 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 208 },
-    ]);
+    ).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 625 }]);
     match = act(match, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 1 });
-    expect(match.cumulativeScores).toEqual([356, 1644, 1000, 1000]);
+    expect(match.cumulativeScores).toEqual([355, 1645, 1000, 1000]);
     expect(match.currentHand.handProgressFacts).toMatchObject({
       packageSettlementCount: 1,
       selfDrawCount: 1,
@@ -414,7 +402,7 @@ describe('gang package remaining public integration chains', () => {
       winners: [{ playerIndex: 1 }],
     });
     expect(match.currentHand.handProgressFacts.packageSettlementCount).toBe(0);
-    expect(match.cumulativeScores).toEqual([980, 1128, 892, 1000]);
+    expect(match.cumulativeScores).toEqual([980, 1130, 890, 1000]);
     expect(match.cumulativeScores.reduce((sum, score) => sum + score, 0)).toBe(4000);
     expect(act(match, { type: 'RESOLVE_REACTION_WINDOW' })).toBe(match);
   });
@@ -429,7 +417,7 @@ describe('gang package remaining public integration chains', () => {
       winners: [{ playerIndex: 3 }, { playerIndex: 1 }],
     });
     expect(match.currentHand.handProgressFacts.packageSettlementCount).toBe(0);
-    expect(match.cumulativeScores).toEqual([980, 1128, 708, 1184]);
+    expect(match.cumulativeScores).toEqual([980, 1130, 705, 1185]);
     expect(match.cumulativeScores.reduce((sum, score) => sum + score, 0)).toBe(4000);
   });
 });

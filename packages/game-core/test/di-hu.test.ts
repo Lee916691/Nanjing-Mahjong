@@ -1303,7 +1303,7 @@ describe('Di Hu RuleSet integration', () => {
         playerCount: 4,
         evaluation: ordinary,
       }),
-    ).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 104 }]);
+    ).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 105 }]);
     expect(
       NANJING_OPEN_RULE_SET.getHuScoreTransfers({
         source: 'discard',
@@ -1312,7 +1312,7 @@ describe('Di Hu RuleSet integration', () => {
         playerCount: 4,
         evaluation: withDiHu,
       }),
-    ).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 164 }]);
+    ).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 165 }]);
   });
 
   it('stacks with Hua Kai and Gang Kai in stable order', () => {
@@ -1349,7 +1349,7 @@ describe('Di Hu RuleSet integration', () => {
         drawSource: 'flower-replacement',
         formedFlowerKongDuringReplacement: false,
       }).map((transfer) => transfer.amount),
-    ).toEqual([184, 184, 184]);
+    ).toEqual([185, 185, 185]);
     expect(
       NANJING_OPEN_RULE_SET.getHuScoreTransfers({
         source: 'self-draw',
@@ -1358,7 +1358,7 @@ describe('Di Hu RuleSet integration', () => {
         evaluation: gang,
         drawSource: 'an-gang-tail',
       }).map((transfer) => transfer.amount),
-    ).toEqual([204, 204, 204]);
+    ).toEqual([205, 205, 205]);
   });
 
   it('rejects dealer and corrupt declaration attempts', () => {

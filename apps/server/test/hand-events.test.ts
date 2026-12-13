@@ -343,7 +343,7 @@ describe('authoritative hand events: results and settlement', () => {
     verifySettlement(room, []);
   });
 
-  it('records the fourth three-pure kong and forced hu without a provisional tail draw', () => {
+  it('records only three-pure hu, retaining earlier kong flowers without a fourth kong or tail draw', () => {
     const room = threeMouthRoom();
     const game = room.match!.currentHand;
     game.threeMouthState = createGame().threeMouthState;
@@ -364,10 +364,14 @@ describe('authoritative hand events: results and settlement', () => {
     );
     const wall = structuredClone(game.wall);
     apply(room, { type: 'DISCARD_TILE', tileId: 'wan-4-1' });
-    room.reactions['1'] = 'ming-gang';
+    room.reactions['1'] = 'hu';
     advance(room);
     expect(room.match!.currentHand.wall).toEqual(wall);
-    expect(factTypes(room)).toEqual(['tile-discarded', 'ming-gang', 'hu', 'hand-settled']);
+    expect(factTypes(room)).toEqual(['tile-discarded', 'hu', 'hand-settled']);
+    expect(room.scores).toHaveLength(1);
+    expect(room.match!.currentHand.result).toMatchObject({
+      winners: [{ evaluation: { softFlowerItems: [{ kind: 'exposed-kong', count: 3 }] } }],
+    });
     expect(room.tableEvents.find((event) => event.type === 'hu')).toMatchObject({
       winnerSeats: [1],
       fromSeat: 2,

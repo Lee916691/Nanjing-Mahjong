@@ -192,8 +192,13 @@ function fourFlowers(pattern: string) {
     .slice(0, 56);
   return g;
 }
+it('keeps the baseline when rounded receipts no longer clear the one-away margin', () => {
+  const o = createAiObservation(fourFlowers('12345667/6/1238/1'));
+  expect(offenseDiscard(o, [], 'A')).toBe('wind-east-1');
+  expect(offenseDiscard(o, [], 'C')).toBe('wind-east-1');
+});
 it('changes only the tied 13-copy one-away discard, and keeps A for short walls or a wind streak', () => {
-  const g = fourFlowers('12345667/6/1238/1'),
+  const g = fourFlowers('12345667/6/1237/1'),
     o = createAiObservation(g);
   const a = offenseDiscard(o, [], 'A'),
     c = offenseDiscard(o, [], 'C');

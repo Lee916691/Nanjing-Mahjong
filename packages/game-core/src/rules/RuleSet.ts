@@ -87,6 +87,8 @@ export interface DiscardReactionAvailabilityContext extends ReactionAvailability
   readonly fromPlayerIndex: number;
   readonly discardedTile: Tile;
   readonly canDrawFromWallTail: boolean;
+  /** Only V1.0.8 matches still form the fourth meld. */
+  readonly legacyThreeMouth?: boolean;
 }
 
 export interface BuGangReactionAvailabilityContext extends ReactionAvailabilityContextBase {
@@ -135,10 +137,12 @@ export type HuScoringContext = HuScoringContextBase &
     | { readonly source: 'discard' | 'rob-bu-gang'; readonly payerPlayerIndex: number }
     | {
         readonly source: 'self-draw';
+        readonly packagePayerPlayerIndex?: number;
         readonly drawSource: Exclude<SelfDrawSource, 'flower-replacement'>;
       }
     | {
         readonly source: 'self-draw';
+        readonly packagePayerPlayerIndex?: number;
         readonly drawSource: 'flower-replacement';
         readonly formedFlowerKongDuringReplacement: boolean;
       }

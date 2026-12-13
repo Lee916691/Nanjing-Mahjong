@@ -226,65 +226,66 @@ function denseRoom(duo: boolean, riverCounts = duo ? [25, 25] : [17, 15, 15, 15]
   return room;
 }
 
-for (const duo of [false, true]) {
-  test(`${duo ? 'two' : 'four'} friends use the rotated lobby and start a phone game through the HTTP service`, async ({
-    browser,
-  }, info) => {
-    const contexts = await Promise.all(
-      Array.from({ length: duo ? 2 : 4 }, () =>
-        browser.newContext({
-          hasTouch: true,
-          isMobile: true,
-          viewport: { width: 390, height: 844 },
-        }),
-      ),
-    );
-    try {
-      const pages = await Promise.all(contexts.map((context) => context.newPage()));
-      const host = pages[0]!;
-      await host.goto('/');
-      await expectSharedScreen(host);
-      await host.getByRole('button', { name: '创建房间', exact: true }).tap();
-      await host.getByLabel('玩法模式').selectOption(duo ? 'nanjing-open-duo' : 'nanjing-open');
-      await host.getByLabel('你的昵称').fill('手机房主');
-      await host.getByLabel('自定义房间号（可选）').fill(String(Date.now()).slice(-12));
-      await host.screenshot({ path: info.outputPath('phone-rotated-lobby.png') });
-      await host.setViewportSize({ width: 844, height: 390 });
-      await expectSharedScreen(host);
-      await expect(host.getByLabel('你的昵称')).toHaveValue('手机房主');
-      await host.screenshot({ path: info.outputPath('phone-landscape-lobby.png') });
-      await host.setViewportSize({ width: 390, height: 844 });
-      await expectSharedScreen(host);
-      await host.locator('form').getByRole('button', { name: '创建房间', exact: true }).tap();
-      await expect(host.locator('.seat-card')).toHaveCount(duo ? 2 : 4);
-      const seats = await host
-        .locator('.seat-grid')
-        .evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').length);
-      expect(seats).toBe(duo ? 2 : 4);
-      await host.screenshot({ path: info.outputPath('phone-rotated-waiting.png') });
-      for (const [index, page] of pages.entries()) {
-        if (index) {
-          await page.goto(host.url());
-          await page.getByLabel('你的昵称').fill(`手机好友${index}`);
-          await page.locator('form').getByRole('button', { name: '加入房间', exact: true }).tap();
-        }
-        await page.getByRole('button', { name: '准备好了', exact: true }).tap();
+test(`four friends use the rotated lobby and start a phone game through the HTTP service`, async ({
+  browser,
+}, info) => {
+  const contexts = await Promise.all(
+    Array.from({ length: 4 }, () =>
+      browser.newContext({
+        hasTouch: true,
+        isMobile: true,
+        viewport: { width: 390, height: 844 },
+      }),
+    ),
+  );
+  try {
+    const pages = await Promise.all(contexts.map((context) => context.newPage()));
+    const host = pages[0]!;
+    await host.goto('/');
+    await expectSharedScreen(host);
+    await host.getByRole('button', { name: '创建房间', exact: true }).tap();
+    await expect(host.getByRole('combobox')).toHaveCount(0);
+    await expect(host.locator('form')).not.toContainText('双人');
+    await host.getByLabel('你的昵称').fill('手机房主');
+    await host.getByLabel('自定义房间号（可选）').fill(String(Date.now()).slice(-12));
+    await host.screenshot({ path: info.outputPath('phone-rotated-lobby.png') });
+    await host.setViewportSize({ width: 844, height: 390 });
+    await expectSharedScreen(host);
+    await expect(host.getByLabel('你的昵称')).toHaveValue('手机房主');
+    await host.screenshot({ path: info.outputPath('phone-landscape-lobby.png') });
+    await host.setViewportSize({ width: 390, height: 844 });
+    await expectSharedScreen(host);
+    await host.locator('form').getByRole('button', { name: '创建房间', exact: true }).tap();
+    await expect(host.locator('.seat-card')).toHaveCount(4);
+    const seats = await host
+      .locator('.seat-grid')
+      .evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(' ').length);
+    expect(seats).toBe(4);
+    await host.screenshot({ path: info.outputPath('phone-rotated-waiting.png') });
+    for (const [index, page] of pages.entries()) {
+      if (index) {
+        await page.goto(host.url());
+        await page.getByLabel('你的昵称').fill(`手机好友${index}`);
+        await page.locator('form').getByRole('button', { name: '加入房间', exact: true }).tap();
       }
-      await expect(host.locator('.seat-region')).toHaveCount(duo ? 2 : 4);
-      await expectSharedScreen(host);
-      await expect(host.getByRole('button', { name: '继续竖屏' })).toHaveCount(0);
-      await host.setViewportSize({ width: 844, height: 390 });
-      await expectSharedScreen(host);
-      await expect(host.locator('.seat-region')).toHaveCount(duo ? 2 : 4);
-      await host.reload();
-      await expect(host.getByLabel('麻将桌')).toBeVisible();
-      await expectSharedScreen(host);
-      await host.screenshot({ path: info.outputPath('phone-live-room.png') });
-    } finally {
-      await Promise.all(contexts.map((context) => context.close()));
+      await page.getByRole('button', { name: '准备好了', exact: true }).tap();
     }
-  });
+    await expect(host.locator('.seat-region')).toHaveCount(4);
+    await expectSharedScreen(host);
+    await expect(host.getByRole('button', { name: '继续竖屏' })).toHaveCount(0);
+    await host.setViewportSize({ width: 844, height: 390 });
+    await expectSharedScreen(host);
+    await expect(host.locator('.seat-region')).toHaveCount(4);
+    await host.reload();
+    await expect(host.getByLabel('麻将桌')).toBeVisible();
+    await expectSharedScreen(host);
+    await host.screenshot({ path: info.outputPath('phone-live-room.png') });
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()));
+  }
+});
 
+for (const duo of [false, true]) {
   test(`${duo ? 'two' : 'four'} mobile players retain readable tiles and actions across landscape sizes`, async ({
     page,
   }, info) => {
@@ -1128,6 +1129,8 @@ for (const duo of [false, true]) {
           await rules.tap();
         }
         const dialog = surface.getByRole('dialog', { name: '规则说明', exact: true });
+        await expect(dialog).toContainText('向上取整至 5 的倍数');
+        await expect(dialog).toContainText('先乘 3 再取整');
         const close = dialog.getByRole('button', { name: '关闭规则说明', exact: true });
         await expect(close).toBeFocused();
         await expect(close).toBeInViewport({ ratio: 0.99 });

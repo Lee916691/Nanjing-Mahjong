@@ -1,6 +1,6 @@
 import { createGame, createMatch, createNanjingMahjongDeck } from '@nanjing-mahjong/game-core';
 import type { GameState, OrdinaryHandTile, TileId } from '@nanjing-mahjong/game-core';
-import { newRoom } from '../src/table.js';
+import { apply, newRoom } from '../src/table.js';
 
 export function threeMouthRoom(selfDraw = false) {
   const room = newRoom('p0', '玩家0');
@@ -70,5 +70,22 @@ export function threeMouthRoom(selfDraw = false) {
     currentHandStatus: 'playing',
     currentHand: hand,
   };
+  return room;
+}
+
+export function threePureRoom() {
+  const room = threeMouthRoom();
+  const game = room.match!.currentHand;
+  const deck = createNanjingMahjongDeck();
+  const ordinary = (id: string) => deck.find((t) => t.id === id) as OrdinaryHandTile;
+  game.players[1] = {
+    ...game.players[1]!,
+    hand: ['wan-8-1', 'wan-8-2', 'wan-8-3', 'tiao-7-1'].map(ordinary),
+    flowers: deck.filter((t) => t.category === 'flower').slice(0, 4),
+    melds: game.players[1]!.melds.map((m, i) => ({ ...m, fromPlayerIndex: [0, 2, 3][i]! })),
+  };
+  game.players[2] = { ...game.players[2]!, hand: [ordinary('wan-8-4')] };
+  game.threeMouthState = game.threeMouthState.map((s, i) => (i === 1 ? { status: 'invalid' } : s));
+  apply(room, { type: 'DISCARD_TILE', tileId: 'wan-8-4' });
   return room;
 }

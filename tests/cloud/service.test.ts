@@ -4,8 +4,9 @@ import {
   appendTableEvents,
   choices,
   reviewToken,
+  start,
 } from '../../apps/server/src/table';
-import { threeMouthRoom } from '../../apps/server/test/three-mouth-fixture';
+import { threeMouthRoom, threePureRoom } from '../../apps/server/test/three-mouth-fixture';
 import { prepareTwoPlayerWin } from '../../apps/server/test/two-player-fixture';
 import {
   buGangRoom,
@@ -17,6 +18,7 @@ import {
   specialRuleRoom,
   anGangRoom,
 } from '../../apps/server/test/event-fixture';
+import { createRoom } from '../../cloud/commands';
 import { CloudStore } from '../../cloud/store';
 import * as core from '@nanjing-mahjong/game-core';
 import type { CloudRoom } from '../../cloud/store';
@@ -175,12 +177,33 @@ async function command(
     },
   };
 }
-async function table(env: Env, duo = false) {
-  const clients = await Promise.all(Array.from({ length: duo ? 2 : 4 }, () => client(env)));
-  const created = await command(env, clients[0]!, 'room:create', {
-    name: '房主',
-    ...(duo ? { ruleSetId: 'nanjing-open-duo' } : {}),
-  });
+// Keep isolated scoring and archive fixtures independent of public room creation.
+function duoFixture(db: SqlD1, host: Client, guest?: Client) {
+  const session = host.cookie.split('=')[1]!;
+  const room = createRoom(session, '房主', 'nanjing-open-duo');
+  if (guest) {
+    room.members = [session, guest.cookie.split('=')[1]!].map((token) => ({
+      session: token,
+      name: '玩家',
+      ready: true,
+      joined: Date.now(),
+    }));
+    start(room);
+  }
+  db.db
+    .prepare('INSERT INTO cloud_rooms(id,body,operation) VALUES (?,?,?)')
+    .run(room.id, JSON.stringify(room), 'fixture');
+  for (const member of room.members) {
+    if (member?.session)
+      db.db
+        .prepare('UPDATE cloud_sessions SET room_id=? WHERE token=?')
+        .run(room.id, member.session);
+  }
+  return room.id;
+}
+async function table(env: Env) {
+  const clients = await Promise.all(Array.from({ length: 4 }, () => client(env)));
+  const created = await command(env, clients[0]!, 'room:create', { name: '房主' });
   expect(created.body.ack.ok).toBe(true);
   const roomId = created.body.ack.roomId!;
   await Promise.all(
@@ -425,7 +448,7 @@ describe('Sites D1 room service', () => {
   );
 
   it('validates mixed-room commands and resolves a race over the last open seat', async () => {
-    const { env } = setup();
+    const { env, db } = setup();
     const [owner, guest, visitor] = await Promise.all([client(env), client(env), client(env)]);
     const created = await command(env, owner!, 'room:create', { name: '房主', roomId: '112233' });
     expect(created.body.ack.ok).toBe(true);
@@ -537,17 +560,12 @@ describe('Sites D1 room service', () => {
       left.body.ack,
     );
     expect(await store.room(roomId)).toBeNull();
-    const duo = await command(env, owner!, 'room:create', {
-      name: '双人',
-      ruleSetId: 'nanjing-open-duo',
-    });
+    const duoId = duoFixture(db, owner!);
     expect(
-      (await command(env, owner!, 'room:add-bot', { roomId: duo.body.ack.roomId, seat: 1 })).body
-        .ack.error?.code,
+      (await command(env, owner!, 'room:add-bot', { roomId: duoId, seat: 1 })).body.ack.error?.code,
     ).toBe('INVALID_STATE');
     expect(
-      (await command(env, owner!, 'room:fill-bots', { roomId: duo.body.ack.roomId })).body.ack.error
-        ?.code,
+      (await command(env, owner!, 'room:fill-bots', { roomId: duoId })).body.ack.error?.code,
     ).toBe('INVALID_STATE');
   });
 
@@ -650,7 +668,8 @@ describe('Sites D1 room service', () => {
 
   it('commits self-draw flowers once, rolls back failed receipts and restores two-player review confirmations', async () => {
     const { env, db } = setup();
-    const { clients, roomId } = await table(env, true);
+    const clients = await Promise.all([client(env), client(env)]);
+    const roomId = duoFixture(db, clients[0], clients[1]);
     const stored = (await new CloudStore(env.DB).room(roomId))!.room;
     const winner = prepareTwoPlayerWin(stored);
     apply(stored, { type: 'DRAW_TILE' });
@@ -713,11 +732,7 @@ describe('Sites D1 room service', () => {
     async (kind) => {
       const { env, db } = setup();
       const c = await client(env);
-      const created = await command(env, c, 'room:create', {
-        name: '双人房主',
-        ruleSetId: 'nanjing-open-duo',
-      });
-      const roomId = created.body.ack.roomId!;
+      const roomId = duoFixture(db, c);
       const raw = JSON.parse(
         String(db.db.prepare('SELECT body FROM cloud_rooms WHERE id=?').get(roomId)!.body),
       );
@@ -755,11 +770,7 @@ describe('Sites D1 room service', () => {
   it('closes an already-open two-player stream with a clear error if mode data becomes corrupt', async () => {
     const { env, db } = setup();
     const c = await client(env);
-    const created = await command(env, c, 'room:create', {
-      name: '双人',
-      ruleSetId: 'nanjing-open-duo',
-    });
-    const roomId = created.body.ack.roomId!;
+    const roomId = duoFixture(db, c);
     const response = await call(env, '/api/stream', c);
     const reader = response.body!.getReader();
     const next = async () => JSON.parse(new TextDecoder().decode((await reader.read()).value));
@@ -776,76 +787,35 @@ describe('Sites D1 room service', () => {
       await reader.cancel();
     }
   });
-  it('creates a two-seat mode, rejects mode changes and extra members, and persists an idempotent mode fingerprint', async () => {
+  it('rejects duo creation without reserving a room or receipt, then accepts explicit four-player mode', async () => {
     const { env, db } = setup();
-    const clients = await Promise.all([client(env), client(env), client(env)]);
-    const args = { name: '双人房主', ruleSetId: 'nanjing-open-duo' };
+    const host = await client(env);
     const commandId = crypto.randomUUID();
-    const created = await command(env, clients[0]!, 'room:create', args, commandId);
-    expect(created.body.ack.ok).toBe(true);
-    expect(created.body.state).toMatchObject({
-      ruleSetId: 'nanjing-open-duo',
-      totalEffectiveDealerTurns: 8,
-    });
-    expect(created.body.state!.players).toHaveLength(2);
-    const roomId = created.body.ack.roomId!;
-    expect((await command(env, clients[0]!, 'room:create', args, commandId)).body.ack).toEqual(
+    const args = { name: '房主', roomId: '012345' };
+    const rejected = await command(
+      env,
+      host,
+      'room:create',
+      { ...args, ruleSetId: 'nanjing-open-duo' },
+      commandId,
+    );
+    expect(rejected.body.ack.error?.code).toBe('BAD_REQUEST');
+    expect(db.db.prepare('SELECT * FROM cloud_rooms').all()).toEqual([]);
+    expect(db.db.prepare('SELECT * FROM cloud_commands').all()).toEqual([]);
+    const four = { ...args, ruleSetId: 'nanjing-open' };
+    const created = await command(env, host, 'room:create', four, commandId);
+    expect(created.body.ack).toMatchObject({ ok: true, roomId: args.roomId });
+    expect(created.body.state?.players).toHaveLength(4);
+    expect((await command(env, host, 'room:create', four, commandId)).body.ack).toEqual(
       created.body.ack,
     );
-    expect(
-      (
-        await command(
-          env,
-          clients[0]!,
-          'room:create',
-          { ...args, ruleSetId: 'nanjing-open' },
-          commandId,
-        )
-      ).body.ack.error?.code,
-    ).toBe('DUPLICATE_ID');
-    expect(
-      (
-        await command(env, clients[1]!, 'room:join', {
-          roomId,
-          name: '对手',
-          ruleSetId: 'nanjing-open',
-        })
-      ).body.ack.error?.code,
-    ).toBe('BAD_REQUEST');
-    expect(
-      (await command(env, clients[1]!, 'room:join', { roomId, name: '对手' })).body.ack.ok,
-    ).toBe(true);
-    expect(
-      (await command(env, clients[2]!, 'room:join', { roomId, name: '第三人' })).body.ack.error
-        ?.code,
-    ).toBe('ROOM_FULL');
-    expect((await command(env, clients[0]!, 'room:start', { roomId })).body.ack.error?.code).toBe(
-      'NOT_READY',
+    expect((await command(env, host, 'room:create', args, commandId)).body.ack.error?.code).toBe(
+      'DUPLICATE_ID',
     );
-    await command(env, clients[0]!, 'room:ready', { roomId, ready: true });
-    await call(env, '/api/disconnect', clients[0]!);
-    const readyId = crypto.randomUUID();
-    const waiting = await command(env, clients[1]!, 'room:ready', { roomId, ready: true }, readyId);
-    expect(waiting.body.state?.status).toBe('waiting');
-    const reconnect = await call(env, '/api/connect', clients[0]!);
-    const { state: started } = (await reconnect.json()) as { state: RoomView };
-    expect(started.status).toBe('playing');
-    expect(started.players).toHaveLength(2);
-    expect(started.players[1]!.hand).toBeUndefined();
-    const replay = await command(env, clients[1]!, 'room:ready', { roomId, ready: true }, readyId);
-    expect(replay.body.ack).toEqual(waiting.body.ack);
-    expect(
-      replay.body.state?.tableEvents.filter((event) => event.type === 'hand-started'),
-    ).toHaveLength(1);
-    const stored = (await new CloudStore(env.DB).room(roomId))!.room;
-    expect(stored).toMatchObject({ format: 2, ruleSetId: 'nanjing-open-duo', rules: 'V1.0.13' });
-    const before = JSON.stringify(stored.match);
-    const poll = await call(env, '/api/poll', clients[1]!);
-    const state = ((await poll.json()) as { state: RoomView }).state;
-    expect(state.ruleSetId).toBe('nanjing-open-duo');
-    expect(state.players[0]!.hand).toBeUndefined();
-    expect(JSON.stringify((await new CloudStore(env.DB).room(roomId))!.room.match)).toBe(before);
-    expect(db.db.prepare('SELECT COUNT(*) AS count FROM cloud_rooms').get()?.count).toBe(1);
+    const visitor = await client(env);
+    expect((await command(env, visitor, 'room:join', four)).body.ack.error?.code).toBe(
+      'BAD_REQUEST',
+    );
   });
 
   it.each([null, 'unknown', 2])('rejects an invalid explicit room mode: %s', async (ruleSetId) => {
@@ -1457,6 +1427,44 @@ describe('Sites D1 room service', () => {
     expect(afterReplay.scores).toEqual(beforeReplay.scores);
     expect(afterReplay.match).toEqual(beforeReplay.match);
   });
+  it('rejects pre-upgrade three-pure claim tokens and commits the replacement hu once', async () => {
+    const { env, db } = setup();
+    const { clients, roomId } = await table(env);
+    const stored = (await new CloudStore(env.DB).room(roomId))!.room;
+    stored.rules = 'V1.0.11';
+    stored.match = threePureRoom().match;
+    const game = stored.match!.currentHand;
+    const window = game.reactionWindow!;
+    game.reactionWindow = {
+      ...window,
+      availableReactions: window.availableReactions.map((a) =>
+        a.playerIndex === 1 ? { ...a, responseTypes: ['pass', 'peng', 'ming-gang'] } : a,
+      ),
+    };
+    const stale = choices(stored, 1, stored.secret).filter((c) => c.view.kind !== 'pass');
+    expect(stale.map((c) => c.view.kind)).toEqual(['peng', 'ming-gang']);
+    db.db.prepare('UPDATE cloud_rooms SET body=? WHERE id=?').run(JSON.stringify(stored), roomId);
+    for (const { view } of stale) {
+      const result = await command(env, clients[1]!, 'game:action', { roomId, token: view.token });
+      expect(result.body.ack.error?.code).toBe('STALE_ACTION');
+    }
+    const { state } = (await (await call(env, '/api/poll', clients[1]!)).json()) as {
+      state: RoomView;
+    };
+    expect(state.actions.choices.map((c) => c.kind)).toEqual(['pass', 'hu']);
+    const token = state.actions.choices.find((c) => c.kind === 'hu')!.token;
+    const id = crypto.randomUUID();
+    for (let i = 0; i < 2; i++)
+      expect(
+        (await command(env, clients[1]!, 'game:action', { roomId, token }, id)).body.ack.ok,
+      ).toBe(true);
+    const saved = (await new CloudStore(env.DB).room(roomId))!.room;
+    expect(saved.rules).toBe('V1.0.16');
+    expect(saved.scores).toMatchObject([
+      { responsibility: { trigger: 2, payer: 2 }, calculation: { payments: 1, total: 830 } },
+    ]);
+    expect(saved.match!.cumulativeScores).toEqual([1000, 1830, 170, 1000]);
+  });
   it('all D1 read paths retain a legacy match and rematch upgrades the rules', async () => {
     const { env, db } = setup();
     const { clients, roomId } = await table(env);
@@ -1481,10 +1489,10 @@ describe('Sites D1 room service', () => {
     for (const c of clients)
       expect((await command(env, c, 'room:ready', { roomId, ready: true })).body.ack.ok).toBe(true);
     const next = (await store.room(roomId))!.room;
-    expect(next.rules).toBe('V1.0.11');
+    expect(next.rules).toBe('V1.0.16');
     expect(next.match!.currentHand.legacyThreeMouth).toBeUndefined();
   });
-  it.each(['V1.0.9', 'V1.0.10'] as const)(
+  it.each(['V1.0.9', 'V1.0.10', 'V1.0.11', 'V1.0.15'] as const)(
     'all D1 read paths upgrade %s metadata without changing match or history',
     async (version) => {
       const { env, db } = setup();
@@ -1500,7 +1508,7 @@ describe('Sites D1 room service', () => {
       const polled = await store.poll(session, clients[0]!.peer);
       const context = await store.context(session, clients[0]!.peer);
       for (const loaded of [direct, polled.loaded, context.loaded]) {
-        expect(loaded!.room).toEqual({ ...raw, rules: 'V1.0.11' });
+        expect(loaded!.room).toEqual({ ...raw, rules: 'V1.0.16' });
       }
     },
   );

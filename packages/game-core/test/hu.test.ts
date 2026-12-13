@@ -433,7 +433,7 @@ describe('discard Hu production flow', () => {
           playerCount: 4,
           evaluation,
         }),
-    ).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 104 }]);
+    ).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 105 }]);
     expect(
       evaluation &&
         NANJING_OPEN_RULE_SET.getHuScoreTransfers({
@@ -443,7 +443,7 @@ describe('discard Hu production flow', () => {
           playerCount: 4,
           evaluation,
         }),
-    ).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 312 }]);
+    ).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 315 }]);
   });
 
   it.each([[[1]], [[1, 2]], [[1, 2, 3]]] as const)(
@@ -699,7 +699,7 @@ describe('discard Hu production flow', () => {
     }
     match = applyGameActionToMatch(match, { type: 'RESOLVE_REACTION_WINDOW' });
 
-    expect(match.cumulativeScores).toEqual([792, 1104, 1104, 1000]);
+    expect(match.cumulativeScores).toEqual([790, 1105, 1105, 1000]);
     expect(match.currentHand.pendingScoringEvents).toEqual([]);
     const completed = completeCurrentHand(match);
     expect(completed.completedHands.at(-1)?.result).toEqual(match.currentHand.result);

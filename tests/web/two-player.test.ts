@@ -58,14 +58,14 @@ describe('two-player views', () => {
         hand: 1,
         reason: '三嘴包子',
         responsibility: { trigger: 0, payer: 0 },
-        transfers: [{ from: 0, to: 1, amount: 196 }],
+        transfers: [{ from: 0, to: 1, amount: 200 }],
         calculation: {
           terms: [{ label: '自摸加花 2 花', points: 4 }],
           factors: [{ label: '比下胡', value: 2 }],
-          formula: '已保存的公式',
-          perPayment: 196,
+          formula: '(10+80+4+4)×2=196',
+          perPayment: 200,
           payments: 1,
-          total: 196,
+          total: 200,
           winner: 1,
         },
       },
@@ -86,6 +86,8 @@ describe('two-player views', () => {
     expect(html.match(/data-seat=/g) ?? []).toHaveLength(2);
     expect(html).toContain('承包一份付款');
     expect(html).toContain('自摸加花 2 花');
+    expect(html).toContain('(10+80+4+4)×2=196');
+    expect(html).toContain('每笔 200 分');
     expect(html).not.toContain('承包三份');
     expect(html).not.toContain('/4');
   });

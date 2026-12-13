@@ -550,7 +550,7 @@ describe('current-reachable self-draw Hu flow', () => {
       { ...createMatch(), status: 'playing', currentHandStatus: 'playing', currentHand: awaiting },
       { type: 'RESOLVE_REACTION_WINDOW' },
     );
-    expect(settled.cumulativeScores).toEqual([896, 1104, 1000, 1000]);
+    expect(settled.cumulativeScores).toEqual([895, 1105, 1000, 1000]);
     expect(settled.currentHand.pendingScoringEvents).toEqual([]);
     expect(settled.currentHand.result).toEqual(resolved.result);
   });
@@ -626,9 +626,9 @@ describe('current-reachable self-draw Hu flow', () => {
       winnerPlayerIndex: 0,
       drawSource: 'wall-head',
       transfers: [
-        { fromPlayerIndex: 1, toPlayerIndex: 0, amount: 104 },
-        { fromPlayerIndex: 2, toPlayerIndex: 0, amount: 104 },
-        { fromPlayerIndex: 3, toPlayerIndex: 0, amount: 104 },
+        { fromPlayerIndex: 1, toPlayerIndex: 0, amount: 105 },
+        { fromPlayerIndex: 2, toPlayerIndex: 0, amount: 105 },
+        { fromPlayerIndex: 3, toPlayerIndex: 0, amount: 105 },
       ],
     });
     expect(resolved.handProgressFacts).toMatchObject({ selfDrawCount: 1, gangKaiCount: 0 });
@@ -652,7 +652,7 @@ describe('current-reachable self-draw Hu flow', () => {
       playerIndex: 0,
     });
 
-    expect(resolved.cumulativeScores).toEqual([1312, 896, 896, 896]);
+    expect(resolved.cumulativeScores).toEqual([1315, 895, 895, 895]);
     expect(resolved.currentHand.pendingScoringEvents).toEqual([]);
   });
 
@@ -819,7 +819,7 @@ describe('current-reachable self-draw Hu flow', () => {
       { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 0 },
     );
     // (10 base + 10 Men Qing + 10 Hua Kai + (1 hard + 1 single-wait soft) * 2) * 2 = 68.
-    expect(settled.cumulativeScores).toEqual([1204, 932, 932, 932]);
+    expect(settled.cumulativeScores).toEqual([1210, 930, 930, 930]);
   });
 
   it('classifies a replacement chain that creates a flower-kong as Gang Kai', () => {
@@ -985,7 +985,7 @@ describe('current-reachable self-draw Hu flow', () => {
       currentHandStatus: 'playing',
       currentHand: resolved,
     });
-    expect(settled.cumulativeScores).toEqual([1468, 844, 844, 844]);
+    expect(settled.cumulativeScores).toEqual([1480, 840, 840, 840]);
     expect(settled.currentHand.pendingScoringEvents).toEqual([]);
   });
 
@@ -1068,7 +1068,7 @@ describe('current-reachable self-draw Hu flow', () => {
       { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 1 },
     );
     // Hu is (10 + 10 Men Qing + 30 no-flower + 20 Gang Kai + 2 soft flowers) * 2 = 148.
-    expect(settled.cumulativeScores).toEqual([536, 1464, 1000, 1000]);
+    expect(settled.cumulativeScores).toEqual([535, 1465, 1000, 1000]);
     expect(settled.currentHand.pendingScoringEvents).toEqual([]);
     expect(settled.currentHand.result).toMatchObject({
       source: 'self-draw',
@@ -1135,7 +1135,7 @@ describe('current-reachable self-draw Hu flow', () => {
       { ...createMatch(), status: 'playing', currentHandStatus: 'playing', currentHand: afterGang },
       { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 1 },
     );
-    expect(settled.cumulativeScores).toEqual([536, 1464, 1000, 1000]);
+    expect(settled.cumulativeScores).toEqual([535, 1465, 1000, 1000]);
     expect(settled.currentHand.pendingScoringEvents).toEqual([]);
     expect(settled.currentHand.result).toMatchObject({
       source: 'self-draw',
@@ -1252,7 +1252,7 @@ describe('current-reachable self-draw Hu flow', () => {
     );
 
     // AnGang is 10 from each payer; Hu includes AnGang +2 and single wait +1 soft flowers: 152.
-    expect(settled.cumulativeScores).toEqual([1486, 838, 838, 838]);
+    expect(settled.cumulativeScores).toEqual([1495, 835, 835, 835]);
     expect(settled.currentHand.result).toMatchObject({
       source: 'self-draw',
       drawSource: 'an-gang-tail',
@@ -1730,7 +1730,7 @@ describe('current-reachable self-draw Hu flow', () => {
         successfulAnGangCount: 1,
         successfulMingOrBuGangCount: 2,
       });
-      const amount = menQing ? 48 : 40;
+      const amount = menQing ? 50 : 40;
       expect(match.cumulativeScores).toEqual([
         1000 - amount,
         1000 + amount * 3,

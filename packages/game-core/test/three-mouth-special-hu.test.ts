@@ -266,7 +266,7 @@ describe('B. three-mouth special Hu legal fixtures', () => {
     ).toBe(opened);
   });
 
-  it('forces global-single-wait when the locked payer discards and preserves three shares', () => {
+  it('forces global-single-wait when the locked payer discards and combines three shares before rounding', () => {
     const resolved = resolveSpecialDiscard(0);
     expect(resolved.result).toMatchObject({
       type: 'win',
@@ -280,9 +280,7 @@ describe('B. three-mouth special Hu legal fixtures', () => {
         : [],
     ).toContain('global-single-wait');
     expect(resolved.pendingScoringEvents.at(-1)?.transfers).toEqual([
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 244 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 244 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 244 },
+      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 735 },
     ]);
     expect(resolved.handProgressFacts).toMatchObject({
       packageSettlementCount: 1,
@@ -303,7 +301,7 @@ describe('B. three-mouth special Hu legal fixtures', () => {
       },
     });
     expect(settlePendingScoringEvents(matchWithHand(resolved)).cumulativeScores).toEqual([
-      268, 1732, 1000, 1000,
+      265, 1735, 1000, 1000,
     ]);
   });
 
@@ -328,11 +326,7 @@ describe('B. three-mouth special Hu legal fixtures', () => {
         payerPlayerIndex: 0,
       },
     });
-    expect(event?.transfers).toEqual([
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 144 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 144 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 144 },
-    ]);
+    expect(event?.transfers).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 435 }]);
     expect(resolved.result).toMatchObject({
       type: 'win',
       source: 'discard',
@@ -349,7 +343,7 @@ describe('B. three-mouth special Hu legal fixtures', () => {
       ],
     });
     expect(settlePendingScoringEvents(matchWithHand(resolved)).cumulativeScores).toEqual([
-      568, 1432, 1000, 1000,
+      565, 1435, 1000, 1000,
     ]);
   });
 });
@@ -423,9 +417,7 @@ describe('B. special Hu pass and self-draw semantics', () => {
       },
     });
     expect(resolved.pendingScoringEvents[0]?.transfers).toEqual([
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 244 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 244 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 244 },
+      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 735 },
     ]);
     expect(resolved.result).toMatchObject({
       type: 'win',
@@ -444,7 +436,7 @@ describe('B. special Hu pass and self-draw semantics', () => {
       gangKaiCount: 0,
     });
     expect(settlePendingScoringEvents(matchWithHand(resolved)).cumulativeScores).toEqual([
-      268, 1732, 1000, 1000,
+      265, 1735, 1000, 1000,
     ]);
   });
 
@@ -584,8 +576,11 @@ describe('C. forced patterns, priority, and corrupt topology', () => {
 
   it.each([
     ['empty', () => []],
-    ['two shares', (transfers: readonly ScoreTransfer[]) => transfers.slice(0, 2)],
-    ['four shares', (transfers: readonly ScoreTransfer[]) => [...transfers, transfers[0]!]],
+    [
+      'three separate payments',
+      (transfers: readonly ScoreTransfer[]) => Array(3).fill(transfers[0]!),
+    ],
+    ['duplicate payment', (transfers: readonly ScoreTransfer[]) => [...transfers, transfers[0]!]],
     [
       'wrong payer',
       (transfers: readonly ScoreTransfer[]) => [
@@ -601,9 +596,9 @@ describe('C. forced patterns, priority, and corrupt topology', () => {
       ],
     ],
     [
-      'unequal amount',
+      'invalid amount',
       (transfers: readonly ScoreTransfer[]) => [
-        { ...transfers[0]!, amount: transfers[0]!.amount + 2 },
+        { ...transfers[0]!, amount: 0 },
         ...transfers.slice(1),
       ],
     ],
@@ -679,7 +674,7 @@ describe('C. forced patterns, priority, and corrupt topology', () => {
       winnerPlayerIndex: 3,
       payerPlayerIndex: 2,
     });
-    expect(events[0]?.transfers).toEqual([{ fromPlayerIndex: 2, toPlayerIndex: 3, amount: 104 }]);
+    expect(events[0]?.transfers).toEqual([{ fromPlayerIndex: 2, toPlayerIndex: 3, amount: 105 }]);
     expect(events[1]).toMatchObject({
       source: 'discard',
       winnerPlayerIndex: 1,
@@ -690,11 +685,7 @@ describe('C. forced patterns, priority, and corrupt topology', () => {
         forcedBasePattern: 'all-pungs',
       },
     });
-    expect(events[1]?.transfers).toEqual([
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 144 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 144 },
-      { fromPlayerIndex: 0, toPlayerIndex: 1, amount: 144 },
-    ]);
+    expect(events[1]?.transfers).toEqual([{ fromPlayerIndex: 0, toPlayerIndex: 1, amount: 435 }]);
     expect(resolved.result).toMatchObject({
       type: 'win',
       source: 'discard',
@@ -703,7 +694,7 @@ describe('C. forced patterns, priority, and corrupt topology', () => {
     });
     expect(resolved.handProgressFacts.packageSettlementCount).toBe(1);
     expect(settlePendingScoringEvents(matchWithHand(resolved)).cumulativeScores).toEqual([
-      568, 1432, 896, 1104,
+      565, 1435, 895, 1105,
     ]);
     expect(applyAction(resolved, { type: 'RESOLVE_REACTION_WINDOW' })).toBe(resolved);
   });
@@ -851,7 +842,7 @@ describe('C. forced patterns, priority, and corrupt topology', () => {
 });
 
 describe('D. facts, Match settlement, and lifecycle', () => {
-  it('settles three equal payer shares and uses package fact for no dealer advance', () => {
+  it('settles three shares in one payment and uses package fact for no dealer advance', () => {
     const settled = applyGameActionToMatch(matchWithHand(specialSelfDrawState()), {
       type: 'DECLARE_SELF_DRAW_HU',
       playerIndex: 1,
