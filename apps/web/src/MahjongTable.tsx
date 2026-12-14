@@ -8,6 +8,7 @@ import type {
 } from '@nanjing-mahjong/shared-types';
 import { MahjongTile } from './MahjongTile';
 import { BotAvatar } from './BotAvatar';
+import { currentHandResult } from './current-hand-result';
 import { HandResult } from './HandResult';
 import { tableStatus } from './table-status';
 import { TableNotification } from './TableNotification';
@@ -236,7 +237,14 @@ function PlayerBadge({
       aria-label={`${player.name}，${duo ? (self ? '你' : '对手') : `${winds[player.seat]}位`}，${player.score}分`}
     >
       {won ? (
-        <span className="win-mark">胡</span>
+        duo ? (
+          <span className="win-mark">胡</span>
+        ) : (
+          <div className="winner-badge">
+            <span className="win-mark">胡</span>
+            <span className="seat-wind">{winds[player.seat]}</span>
+          </div>
+        )
       ) : (
         <div className="player-avatar" aria-hidden="true">
           {duo && player.botVersion ? (
@@ -294,6 +302,7 @@ function PlayerBadge({
           {player.score.toLocaleString()}
           <small>分</small>
         </b>
+        {!duo && <span className="hand-count">{player.handCount}张</span>}
       </div>
       {(broadcast || scoreBroadcast?.changes?.some(({ seat }) => seat === player.seat)) && (
         <div className="seat-broadcast">
@@ -457,14 +466,15 @@ export function MahjongTable({
   const status = tableStatus(room, connected, pending, confirmationUnknown);
   const currentFeedback = feedback?.hand === room.hand ? feedback : undefined;
   const showingResult = Boolean(room.result && !hideResult && !revealedSeats);
+  const reviewing = !duo && !!room.result && hideResult;
+  const winners = reviewing || revealedSeats ? currentHandResult(room).winnerScores : [];
+  const winnerSeats = revealedSeats ?? winners.map(({ seat }) => seat);
   const handForWinner = (seat: number) =>
-    revealedSeats?.includes(seat)
-      ? room.scores.find(
-          (line) =>
-            line.hand === room.hand && line.calculation?.winner === seat && line.winningHand,
-        )?.winningHand
+    winnerSeats.includes(seat)
+      ? winners.find((winner) => winner.seat === seat)?.score?.winningHand
       : undefined;
   const selfReveal = handForWinner(room.self);
+  const displayedCount = selfReveal ? selfReveal.concealed.length + 1 : sortedHand.length;
   const centralBroadcast = broadcasts.find((cue) => cue.seat === undefined);
   const scoreBroadcast = broadcasts.find((cue) => cue.changes);
   const turnBanner = (
@@ -572,11 +582,11 @@ export function MahjongTable({
         )}
       </div>
       <div
-        style={duo ? undefined : ({ '--hand-count': sortedHand.length } as CSSProperties)}
+        style={duo ? undefined : ({ '--hand-count': displayedCount } as CSSProperties)}
         className={`table-board${hasSeals ? ' has-action-seals' : ''}`}
         ref={board}
       >
-        <div className="table-stage">
+        <div className="table-stage" data-reviewing={reviewing || undefined}>
           <svg className="jinling-water" viewBox="0 0 300 100" aria-hidden="true">
             <use href={`${jinlingArt}#river-art`} />
           </svg>
@@ -633,7 +643,7 @@ export function MahjongTable({
                     player={player}
                     relative={relative}
                     dealer={seat === room.dealer}
-                    won={!!revealedSeats?.includes(seat)}
+                    won={winnerSeats.includes(seat)}
                     active={active}
                     self={seat === room.self}
                     duo={duo}

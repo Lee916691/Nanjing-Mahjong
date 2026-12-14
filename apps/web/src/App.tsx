@@ -101,12 +101,13 @@ export function App() {
   const audio = useRef<ReturnType<typeof createTableAudio> | null>(null);
   if (!audio.current) audio.current = createTableAudio(soundMode);
   const [feedbackQueue, setFeedbackQueue] = useState<TableFeedback[]>([]);
+  const duo = room?.ruleSetId === 'nanjing-open-duo';
   const [revealedSeats, setRevealedSeats] = useState<number[] | null>(null);
   useEffect(() => {
     if (!revealedSeats) return;
-    const timer = setTimeout(() => setRevealedSeats(null), 1200);
+    const timer = setTimeout(() => setRevealedSeats(null), duo ? 1200 : 2000);
     return () => clearTimeout(timer);
-  }, [revealedSeats]);
+  }, [duo, revealedSeats]);
   const feedback = feedbackQueue[0];
   const { active: broadcasts, setQueue: setBroadcastQueue } = useTableBroadcasts();
   function changeSound(next: SoundMode) {
@@ -339,7 +340,7 @@ export function App() {
   const enabled = connected && !pending && !room?.paused;
   const finished = room?.status === 'completed' || room?.status === 'ended';
   const playing = (room?.status === 'playing' || !!revealedSeats) && !away;
-  const duo = room?.ruleSetId === 'nanjing-open-duo';
+
   const managesBots =
     room?.ruleSetId === 'nanjing-open' && room.status === 'waiting' && room.self === room.host;
   const seatsNeeded = room?.players.filter((player) => !player?.connected || !player.ready).length;

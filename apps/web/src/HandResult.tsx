@@ -1,4 +1,5 @@
 import type { RoomView } from '@nanjing-mahjong/shared-types';
+import { currentHandResult } from './current-hand-result';
 import { ScoreDetails, WinningHand } from './ScoreDetails';
 import { seatName } from './room-mode';
 import { TableBroadcastDelta, TableBroadcastText } from './TableBroadcast';
@@ -31,26 +32,7 @@ export function HandResult({
   const ready = room.nextHandReady ?? [];
   const selfReady = ready.includes(room.self);
   const canConfirm = connected && !pending && !confirmationUnknown && !room.paused;
-  const scores = room.scores.filter((score) => score.hand === room.hand);
-  const events = room.tableEvents
-    .filter((event) => event.hand === room.hand)
-    .sort((a, b) => a.sequence - b.sequence);
-  const settled = events.filter((event) => event.type === 'hand-settled').at(-1);
-  const hu = events.filter((event) => event.type === 'hu');
-  const draw = events.filter((event) => event.type === 'draw').at(-1);
-  const isDraw = settled ? settled.result === 'draw' : !!draw || room.result === '流局';
-  const winners = isDraw
-    ? []
-    : (settled?.winnerSeats ??
-      (hu.length
-        ? hu.flatMap((event) => event.winnerSeats)
-        : scores.flatMap((score) =>
-            score.calculation?.winner === undefined ? [] : [score.calculation.winner],
-          )));
-  const winnerScores = [...new Set(winners)].map((seat) => {
-    const awards = scores.filter((score) => score.calculation?.winner === seat);
-    return { seat, score: awards.find((score) => score.winningHand) ?? awards[0] };
-  });
+  const { scores, settled, hu, draw, isDraw, winnerScores } = currentHandResult(room);
   const name = (seat: number) =>
     seatName(
       room.players[seat],

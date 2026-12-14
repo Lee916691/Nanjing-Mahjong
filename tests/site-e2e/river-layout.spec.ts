@@ -104,6 +104,7 @@ test('a shuffled hand played to an actual draw retains every discard on the phon
   expect(state.remaining).toBe(0);
   await mount(page, state);
   await page.getByRole('button', { name: '查看牌桌', exact: true }).click();
+  await expect(page.locator('.revealed-hand, .win-mark')).toHaveCount(0);
   for (const player of state.players) {
     const faces = player!.discards.map((tile) => tile.label);
     expect(faces.length).toBeGreaterThan(16);
@@ -214,5 +215,122 @@ test('four rivers fit through the third row and a crowded response without movin
     await page.screenshot({ path: info.outputPath(`stress-${width}.png`), animations: 'disabled' });
     const errors = await layoutErrors(page);
     expect.soft(errors, `${width} × ${height}`).toEqual([]);
+  }
+});
+
+test('across flowers and melds stay beside the across hand', async ({ page }) => {
+  const state = view(eventRoom(), 'p0', new Set(['p0', 'p1', 'p2', 'p3']), 'across');
+  const flowers = createNanjingMahjongDeck()
+    .map(tileView)
+    .filter((t) => t.family === 'flower');
+  const across = state.players[2]!;
+  state.players[3]!.handCount = 14;
+  await mount(page, state);
+  const rack = page.locator('.station--2');
+  for (const [count, groups] of [
+    [5, 0],
+    [6, 0],
+    [5, 1],
+    [0, 1],
+    [20, 0],
+    [10, 4],
+    [20, 4],
+  ] as const) {
+    across.flowers = flowers.slice(0, count);
+    across.handCount = 13 - 3 * groups;
+    across.melds = Array.from({ length: groups }, () => ({
+      kind: 'peng',
+      fromSeat: 1,
+      claimedTileIndex: 0,
+      tiles: Array(3).fill({ family: 'wan', label: '1万' }),
+    }));
+    state.revision++;
+    await expect(rack.locator('.flower-tiles .tile')).toHaveCount(count);
+    await expect(rack.locator('.meld')).toHaveCount(groups);
+    await expect(rack.locator('.meld .tile')).toHaveCount(groups * 3);
+    for (const [width, height] of [
+      [1366, 768],
+      [844, 390],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(rack).toBeInViewport({ ratio: 0.99 });
+      const errors = await rack.evaluate((node) => {
+        const rect = (el: Element) => el.getBoundingClientRect();
+        const blockers = [
+          ...document.querySelectorAll('.jinling-title, .standing-hand .tile-back, .river'),
+        ];
+        const issues: string[] = [];
+        const hand = rect(document.querySelector('.seat-region--2 .standing-hand')!);
+        const first = rect(node.querySelector('.tile')!);
+        if (hand.width > hand.height ? first.top > hand.bottom : first.right < hand.left)
+          issues.push('outside top lane');
+        for (const tile of node.querySelectorAll('.tile')) {
+          const a = rect(tile);
+          for (const other of blockers) {
+            const b = rect(other);
+            if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+              issues.push(other.getAttribute('class')!);
+          }
+          blockers.push(tile);
+        }
+        return [...new Set(issues)];
+      });
+      expect.soft(errors, `${count} flowers, ${groups} melds, ${width}`).toEqual([]);
+    }
+  }
+});
+
+test('side racks clear names and avatars when flowers wrap beside four melds', async ({
+  page,
+}, info) => {
+  const state = view(eventRoom(), 'p0', new Set(['p0', 'p1', 'p2', 'p3']), 'side-racks');
+  const flowers = createNanjingMahjongDeck()
+    .map(tileView)
+    .filter((t) => t.family === 'flower');
+  for (const seat of [1, 3]) {
+    const player = state.players[seat]!;
+    player.name = '秦淮河边的麻友';
+    player.handCount = 1;
+    player.melds = Array.from({ length: 4 }, (_, i) => ({
+      kind: 'peng',
+      fromSeat: (seat + 1) % 4,
+      claimedTileIndex: 0,
+      tiles: Array(3).fill({ family: 'wan', label: `${i + 1}万` }),
+    }));
+  }
+  await mount(page, state);
+  for (const seat of [1, 3]) {
+    const player = state.players[seat]!;
+    state.players[4 - seat]!.flowers = [];
+    player.flowers = flowers;
+    state.revision++;
+    await expect(page.locator(`.station--${seat} .flower-tiles .tile`)).toHaveCount(20);
+    for (const [width, height] of [
+      [1366, 768],
+      [844, 390],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator('.hand-count')).toHaveText(
+        state.players.map((p) => `${p!.handCount}张`),
+      );
+      const overlaps = await page.locator(`.station--${seat} .tile`).evaluateAll((tiles) => {
+        const obstacles = [
+          ...document.querySelectorAll(
+            '.player-avatar, .seat-name, .player-identity b, .hand-count, .standing-hand .tile-back',
+          ),
+        ];
+        return tiles.some((tile) => {
+          const a = tile.getBoundingClientRect();
+          return obstacles.some((el) => {
+            const b = el.getBoundingClientRect();
+            return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+          });
+        });
+      });
+      expect(overlaps).toBe(false);
+      if (width === 844) await page.screenshot({ path: info.outputPath(`side-${seat}.png`) });
+    }
   }
 });

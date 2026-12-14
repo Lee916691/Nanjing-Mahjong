@@ -212,3 +212,97 @@ test('legacy payments stay readable and final match ranking, details and rematch
   await expect(page.locator('.waiting')).toBeVisible();
   expect(commands).toEqual(['room:rematch']);
 });
+
+test.describe('touch table review', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test('reviewing a multi-winner hand keeps only winners face up, without replay or commands', async ({
+    page,
+  }, info) => {
+    const { room, commands, control } = await mount(page, 'discard');
+    control.ticking = false;
+    const review = page.getByRole('button', { name: '查看牌桌', exact: true });
+    await review.click();
+    const faces = page.locator('.opponent-hand.revealed-hand');
+    await expect(faces).toHaveCount(3);
+    await expect(page.locator('.hand.revealed-hand')).toHaveCount(0);
+    await expect(page.locator('.win-mark')).toHaveCount(3);
+    await expect(page.locator('.player-badge .seat-wind')).toHaveCount(4);
+    for (const line of room.scores) {
+      const hand = line.winningHand!;
+      const rack = page.locator(`[data-seat="${line.calculation!.winner}"] .revealed-hand`);
+      expect(
+        await rack
+          .locator('.tile')
+          .evaluateAll((tiles) => tiles.map((t) => t.getAttribute('data-face'))),
+      ).toEqual([...hand.concealed, hand.winningTile].map((t) => t.label));
+      await expect(rack.locator('.winning-face .tile')).toHaveCSS('animation-name', 'none');
+    }
+    for (const [width, height] of [
+      [1366, 768],
+      [844, 390],
+      [640, 320],
+      [390, 844],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator('.reopen-result')).toBeInViewport();
+      const errors = await faces.evaluateAll((hands) => {
+        const problems: string[] = [];
+        const obstacles = [
+          ...document.querySelectorAll(
+            '.player-badge, .player-open .tile, .river, .reopen-result, .jinling-title, .hand .tile',
+          ),
+        ];
+        const stage = document.querySelector('.table-stage')!.getBoundingClientRect();
+        const scale = Math.min(stage.width, stage.height) / 768;
+        for (const hand of hands) {
+          for (const tile of hand.querySelectorAll('.tile')) {
+            const a = tile.getBoundingClientRect();
+            if (Math.min(a.width, a.height) < 26 * scale - 0.1) problems.push('small');
+            if (a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight)
+              problems.push('outside');
+            for (const other of obstacles) {
+              const b = other.getBoundingClientRect();
+              if (
+                a.left < b.right - 0.1 &&
+                b.left < a.right - 0.1 &&
+                a.top < b.bottom - 0.1 &&
+                b.top < a.bottom - 0.1
+              )
+                problems.push(other.getAttribute('class')!);
+            }
+            obstacles.push(tile);
+          }
+        }
+        return [...new Set(problems)];
+      });
+      expect.soft(errors, `${width}x${height}`).toEqual([]);
+      if (width === 1366 || width === 844)
+        await page.screenshot({ path: info.outputPath(`winner-review-${width}.png`) });
+    }
+    await page.locator('.reopen-result').click();
+    await review.click();
+    await expect(faces).toHaveCount(3);
+    await expect(faces.first().locator('.tile').first()).toHaveCSS('animation-name', 'none');
+    expect(commands).toEqual([]);
+  });
+});
+
+test('self draw review retains dealer and wind, never reveals opponents or invents missing hands', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const { room, control } = await mount(page, 'self-draw');
+  control.ticking = false;
+  await page.getByRole('button', { name: '查看牌桌', exact: true }).click();
+  await expect(page.locator('.hand.revealed-hand .tile')).toHaveCount(14);
+  await expect(page.locator('.badge--0 .dealer-seal')).toHaveText('庄');
+  await expect(page.locator('.badge--0 .seat-wind')).toHaveText('东');
+  await expect(page.locator('.opponent-hand.revealed-hand')).toHaveCount(0);
+  await expect(page.locator('.standing-hand')).toHaveCount(3);
+  room.scores.forEach((line) => {
+    delete line.winningHand;
+  });
+  room.revision++;
+  await expect(page.locator('.revealed-hand')).toHaveCount(0);
+  await expect(page.locator('.win-mark')).toHaveText('胡');
+});

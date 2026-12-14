@@ -69,7 +69,8 @@
   }
   .jinling-title {
     top: 22px;
-    left: calc(var(--edge) + 47px);
+    left: var(--edge);
+    max-width: calc(50% - 440px - var(--edge));
     display: grid;
     grid-template-columns: 56px auto;
     gap: 3px 14px;
@@ -281,11 +282,45 @@
     width: 500px;
     height: 53px;
   }
-  .seat-region--2 .revealed-hand {
-    top: 17px;
+  /* Local bottom edges face the owner; each seat already rotates its whole hand. */
+  .opponent-hand.revealed-hand {
+    --mini-w: 29px;
+    --mini-h: 41px;
+    height: var(--mini-h);
+    width: max-content;
+    top: 320px;
+    gap: 1px;
   }
-  :is(.seat-region--1, .seat-region--3) .revealed-hand {
-    top: 310px;
+  .seat-region--2 .revealed-hand {
+    --mini-w: 26px;
+    --mini-h: 37px;
+    top: 10px;
+  }
+  .revealed-hand .tile {
+    animation: none;
+  }
+  .revealed-hand .winning-face {
+    margin-inline-start: 11px;
+  }
+  .winning-face .tile {
+    outline: 3px solid #ffbd37;
+    outline-offset: -2px;
+    box-shadow:
+      0 0 0 2px #865321,
+      0 0 12px 3px #ffcf6199;
+  }
+  .winner-badge {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 62px;
+    height: 62px;
+  }
+  .hand-count {
+    font: 600 16px/1.1 system-ui;
+    color: #e4eadd;
+    white-space: nowrap;
   }
   .standing-hand {
     filter: drop-shadow(0 4px 3px #051f19aa);
@@ -428,20 +463,26 @@
   /* Keep each public rack in a dedicated lane, clear of the concealed tiles. */
   .opponent-station.station--2 {
     left: auto;
-    right: calc(50% + 393px);
-    top: 95px;
-    width: 232px;
+    right: calc(50% + 210px);
+    top: 6px;
+    width: 222px;
   }
   .station--2 .player-open {
     gap: 2px;
   }
-  .station--2:not(:has(.owned-melds, .flower-tiles > :nth-child(6))) {
-    right: calc(50% + 210px);
-    top: 17px;
-    width: 115px;
+  .station--2 .flower-tiles {
+    gap: 2px;
+    padding: 0;
   }
   .station--2 .owned-melds .meld-zone {
-    row-gap: 3px;
+    gap: 3px 6px;
+    padding: 0;
+  }
+  /* Keep dense racks above the first standing tile on the left. */
+  .station--2 .player-open:has(.flower-tiles > :nth-child(11)):has(.meld),
+  .station--2 .player-open:has(.owned-flowers):has(.meld:nth-child(3)) {
+    transform-origin: top right;
+    transform: scale(0.72);
   }
   .opponent-station:is(.station--1, .station--3) {
     top: 239px;
@@ -472,6 +513,15 @@
     flex-wrap: wrap;
     max-height: 268px;
     gap: 6px;
+  }
+  /* Two flower columns plus two meld columns need more than the side lane. */
+  :is(.station--1, .station--3)
+    .player-open:has(.flower-tiles > :nth-child(13)):has(.meld:nth-child(3)) {
+    transform: scale(0.75);
+    transform-origin: left top;
+  }
+  .station--3 .player-open:has(.flower-tiles > :nth-child(13)):has(.meld:nth-child(3)) {
+    transform-origin: right top;
   }
   .self-open {
     inset: 555px 0 auto;
@@ -568,7 +618,26 @@
     bottom: calc(var(--hand-height) + 30px);
   }
 }
+@keyframes jinling-lay-hand {
+  0% {
+    transform: perspective(380px) translateY(6px) rotateX(-84deg);
+    filter: brightness(0.65);
+  }
+  78% {
+    transform: perspective(380px) translateY(-2px) rotateX(5deg);
+    filter: brightness(1.08);
+  }
+  100% {
+    transform: none;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
+  .table.table--game.table--jinling.table--immersive
+    .table-stage:not([data-reviewing])
+    .revealed-hand
+    .tile {
+    animation: jinling-lay-hand 500ms cubic-bezier(0.42, 0, 0.52, 1) both;
+  }
   .table--immersive :is(.drawn, .drawn-back, .flower-tiles .meld-slot:last-child) {
     animation: jinling-arrival 180ms ease-out;
   }

@@ -579,6 +579,21 @@ test('reduced motion removes transitions and canceled effects cannot block the n
 test('live multi-winner hu shows each winner and keeps the settlement silent', async ({ page }) => {
   const { room } = await mount(page);
   await selectSound(page, '晓晓');
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    document.addEventListener('animationstart', (event) => {
+      if ((event.target as Element).closest('.revealed-hand'))
+        root.dataset.flipStart ??= String(performance.now());
+    });
+    document.addEventListener('animationend', (event) => {
+      if ((event.target as Element).closest('.revealed-hand'))
+        root.dataset.flipDuration = String(event.elapsedTime);
+    });
+    new MutationObserver(() => {
+      if (document.querySelector('.hand-result'))
+        root.dataset.panelTime ??= String(performance.now());
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   const result = settlementRoom('discard');
   room.match = result.match;
   room.scores = result.scores;
@@ -590,9 +605,18 @@ test('live multi-winner hu shows each winner and keeps the settlement silent', a
   await expect(page.locator('.win-mark')).toHaveText(['胡', '胡', '胡']);
   await expect(page.locator('.opponent-hand .winning-face')).toHaveCount(3);
   await expect(page.locator('.hand-result')).toHaveCount(0);
-  await page.screenshot({ path: test.info().outputPath('hu-reveal.png'), animations: 'disabled' });
+  await expect(page.locator('html')).toHaveAttribute('data-flip-duration', '0.5');
+  await expect(page.locator('.hand-result')).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('hu-reveal.png') });
   await expect(page.locator('.result-winner')).toHaveCount(3);
   await expect(page.locator('.win-mark')).toHaveCount(0);
+  const elapsed = await page.evaluate(
+    () =>
+      Number(document.documentElement.dataset.panelTime) -
+      Number(document.documentElement.dataset.flipStart),
+  );
+  expect(elapsed).toBeGreaterThan(1750);
+  expect(elapsed).toBeLessThan(2500);
   await expect(page.locator('#hand-result-title')).toHaveAttribute('data-feedback-id');
   await expect
     .poll(() => played(page))
@@ -605,10 +629,28 @@ test('live multi-winner hu shows each winner and keeps the settlement silent', a
     .map((event) => String(event.id));
   await expect.poll(() => targets(page)).toEqual(ids);
   await expect(page.locator('[data-feedback-id]')).toHaveCount(0);
+  await page.getByRole('button', { name: '查看牌桌', exact: true }).click();
+  await expect(page.locator('.revealed-hand')).toHaveCount(3);
+  await expect(page.locator('.winning-face .tile').first()).toHaveCSS('animation-name', 'none');
+  await page.locator('.reopen-result').click();
   room.revision++;
   await page.locator('.table-history > summary').click();
   expect(await played(page)).toHaveLength(4);
   expect(await targets(page)).toEqual(ids);
+});
+
+test('reduced motion keeps a live self draw face up without flipping', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const { room } = await mount(page);
+  const result = settlementRoom('self-draw');
+  room.match = result.match;
+  room.scores = result.scores;
+  room.tableEvents = result.tableEvents;
+  room.remainingMs = result.remainingMs;
+  room.revision++;
+  await expect(page.locator('.hand.revealed-hand .tile')).toHaveCount(14);
+  await expect(page.locator('.winning-face .tile')).toHaveCSS('animation-name', 'none');
+  await expect(page.locator('.hand-result')).toBeVisible();
 });
 
 for (const dealer of [0, 1] as const) {
