@@ -45,6 +45,7 @@ test('one browser can fill and resume a four-player room', async ({ page }, info
   await expect(page.getByLabel('麻将桌')).toBeVisible();
   await expect(page).toHaveURL(roomURL);
   await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: '牌桌菜单' }).click();
   await page.getByRole('button', { name: '房间选项', exact: true }).click();
   await expect(page.getByRole('button', { name: '复制邀请链接' })).toBeVisible();
 });
@@ -123,6 +124,7 @@ test('four friends can join, play, refresh, pause, and reconnect', async ({
       }
       if (!acted) await host.waitForTimeout(200);
     }
+    await pages[1]!.getByRole('button', { name: '牌桌菜单' }).click();
     await pages[1]!.getByRole('button', { name: '房间选项', exact: true }).last().click();
     await pages[1]!.getByRole('button', { name: '暂离房间，返回大厅' }).click();
     await pages[1]!.getByRole('button', { name: '确认暂离' }).click();
@@ -138,6 +140,7 @@ test('four friends can join, play, refresh, pause, and reconnect', async ({
     await expect(host.getByRole('alert')).toContainText('牌局已暂停', { timeout: 50000 });
     await contexts[3]!.setOffline(false);
     await expect(host.getByRole('alert')).toHaveCount(0, { timeout: 15000 });
+    await pages[2]!.getByRole('button', { name: '牌桌菜单' }).click();
     await pages[2]!.getByRole('button', { name: '房间选项', exact: true }).last().click();
     await pages[2]!.getByRole('button', { name: '提前结束本将', exact: true }).click();
     await pages[2]!.getByRole('button', { name: '确认结束', exact: true }).click();

@@ -13,6 +13,7 @@ import { tableStatus } from './table-status';
 import { TableNotification } from './TableNotification';
 import type { TableNotice } from './table-notifications';
 import { TableHistory } from './TableHistory';
+import { TableTools } from './TableTools';
 import { TableRules } from './TableRules';
 import { TableActions } from './TableActions';
 import type { TableHistoryState } from './table-history';
@@ -139,16 +140,25 @@ function PlayerOpen({
     </div>
   );
 }
-function StandingHand({ player, relative }: { player: PlayerGameView; relative: number }) {
+function StandingHand({
+  player,
+  relative,
+  duo,
+}: {
+  player: PlayerGameView;
+  relative: number;
+  duo: boolean;
+}) {
   const across = relative === 2;
   const shape = across ? 'across' : 'side';
+  const back = across && !duo ? 'across-floral' : shape;
   const drawn = player.hasDrawnTile === true && player.handCount > 0;
   const regular = player.handCount - Number(drawn);
   const pitch = across ? 20 : 16;
   const positions = Array.from({ length: player.handCount }, (_, index) => {
     const isDraw = drawn && index === regular;
     const distance = (index - (regular - 1) / 2 + (isDraw ? 0.9 : 0)) * pitch;
-    const x = across ? -distance : (-7 * distance) / pitch;
+    const x = across ? -distance : 0;
     const y = across ? 0 : relative === 1 ? -distance : distance;
     return {
       index,
@@ -160,7 +170,7 @@ function StandingHand({ player, relative }: { player: PlayerGameView; relative: 
   return (
     <svg
       className="opponent-hand standing-hand"
-      viewBox={across ? '-200 -34 400 42' : '-90 -175 180 350'}
+      viewBox={across ? '-200 -34 400 42' : '-14 -140 28 280'}
       role="img"
       aria-label={`${player.name}有 ${player.handCount} 张手牌${drawn ? '，含新摸牌' : ''}`}
     >
@@ -173,7 +183,7 @@ function StandingHand({ player, relative }: { player: PlayerGameView; relative: 
         <use
           className={isDraw ? 'tile-back drawn-back' : 'tile-back'}
           key={index}
-          href={`${jinlingArt}#upright-${shape}`}
+          href={`${jinlingArt}#upright-${back}`}
           transform={transform}
           aria-hidden="true"
         />
@@ -229,38 +239,57 @@ function PlayerBadge({
         <span className="win-mark">胡</span>
       ) : (
         <div className="player-avatar" aria-hidden="true">
-          {player.botVersion ? (
+          {duo && player.botVersion ? (
             <BotAvatar />
           ) : (
             <>
               <svg viewBox="0 0 64 64">
                 <use href={`${jinlingArt}#av${player.seat}`} />
               </svg>
-              <i className={player.connected ? 'presence online' : 'presence'} />
+              {!duo && <span className="seat-wind">{winds[player.seat]}</span>}
+              {duo && <i className={player.connected ? 'presence online' : 'presence'} />}
             </>
           )}
         </div>
       )}
       <div className="player-identity">
-        <strong title={player.name}>
-          {player.name}
-          {self && <small>你</small>}
-        </strong>
-        <div className="player-tags">
-          <span>
-            {duo
-              ? self
-                ? '你'
-                : '对手'
-              : `${winds[player.seat]}位 · ${['本人', '下家', '对家', '上家'][relative]}`}
-          </span>
-          {dealer && <em>庄</em>}
-          {player.diHu && <em>地胡</em>}
-          {(!player.botVersion || active) && (
-            <span>{!player.connected ? '离线' : active ? '行动中' : '在线'}</span>
-          )}
-          <span>{player.handCount}张</span>
-        </div>
+        {duo ? (
+          <>
+            <strong title={player.name}>
+              {player.name}
+              {self && <small>你</small>}
+            </strong>
+            <div className="player-tags">
+              <span>{self ? '你' : '对手'}</span>
+              {dealer && <em>庄</em>}
+              {player.diHu && <em>地胡</em>}
+              {(!player.botVersion || active) && (
+                <span>{!player.connected ? '离线' : active ? '行动中' : '在线'}</span>
+              )}
+              <span>{player.handCount}张</span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="seat-name">
+              <strong title={player.name}>{player.name}</strong>
+              {player.botVersion && (
+                <span className="bot-mark" role="img" aria-label="人机">
+                  <BotAvatar />
+                </span>
+              )}
+              {dealer && <em className="dealer-seal">庄</em>}
+            </div>
+            <div className="seat-state">
+              {player.diHu && <em>地胡</em>}
+              {!player.connected ? (
+                <span>离线</span>
+              ) : (
+                active && !self && !broadcast && !scoreBroadcast && <span>行牌中</span>
+              )}
+            </div>
+          </>
+        )}
         <b>
           {player.score.toLocaleString()}
           <small>分</small>
@@ -310,6 +339,7 @@ export function MahjongTable({
 }) {
   const viewport = useRef<HTMLElement>(null);
   const board = useRef<HTMLDivElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   const helpTrigger = useRef<HTMLButtonElement>(null);
   const helpClose = useRef<HTMLButtonElement>(null);
   const reopenResult = useRef<HTMLButtonElement>(null);
@@ -320,14 +350,17 @@ export function MahjongTable({
     const node = board.current;
     if (!node) return;
     const fit = () => {
-      const scale = Math.min(node.clientWidth / 1320, node.clientHeight / 700);
+      const scale = Math.min(
+        node.clientWidth / (duo ? 1320 : 1366),
+        node.clientHeight / (duo ? 700 : 768),
+      );
       node.style.setProperty('--jinling-scale', String(scale > 0 ? scale : 1));
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [duo]);
   const racks = room.players.flatMap((player) =>
     player?.rack ? [{ seat: player.seat, tile: player.rack }] : [],
   );
@@ -336,8 +369,43 @@ export function MahjongTable({
   const [hovered, setHovered] = useState<string | null>(null);
   const [help, setHelp] = useState(false);
   const [hideResult, setHideResult] = useState(false);
-  const [fullScreenError, setFullScreenError] = useState('');
+  const [fullScreenError, setFullScreenError] = useState<'enter' | 'exit' | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const canFullscreen =
+    typeof document !== 'undefined' &&
+    typeof document.documentElement.requestFullscreen === 'function' &&
+    document.fullscreenEnabled !== false;
+  const standalone =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)').matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true);
+  const dismissFullscreenNotice = () => {
+    setFullScreenError(null);
+    if (!duo) menuTrigger.current?.focus({ preventScroll: true });
+  };
+  const fullscreenNotice = fullScreenError && (
+    <div className="fullscreen-error" role="status">
+      {fullScreenError === 'exit' ? (
+        '请先退出全屏，再打开房间选项'
+      ) : duo ? (
+        '浏览器暂不支持全屏，可手动横置手机或在普通页面继续打牌'
+      ) : standalone ? (
+        '已在独立窗口打开，暂时无法进入系统全屏，可横置手机继续打牌。'
+      ) : (
+        <>
+          <strong>浏览器暂时无法全屏，可手动横置继续打牌。</strong>
+          <p>
+            iPhone 想隐藏 Safari 工具栏？开局前点「分享」→「添加到主屏幕」。如有「作为网页 App
+            打开」，请开启后点「添加」。
+          </p>
+          <p>从主屏幕图标进入后再开局，两个窗口的登录状态可能不同。</p>
+        </>
+      )}
+      <button autoFocus={!duo} onClick={dismissFullscreenNotice}>
+        知道了
+      </button>
+    </div>
+  );
   useEffect(() => {
     const update = () => {
       const active = document.fullscreenElement;
@@ -361,6 +429,8 @@ export function MahjongTable({
   const self = room.players[room.self];
   const hand = self?.hand ?? [];
   const enabled = connected && !pending && !confirmationUnknown && !room.paused && !room.result;
+  const turnSeat = !duo && enabled && room.phase === 'waiting-for-discard' ? room.current : null;
+  const turnDirection = turnSeat === null ? null : relativeSeat(room, turnSeat);
   const discards = room.actions.choices.filter((choice) => choice.kind === 'discard');
   const discard = discards.find((choice) => choice.token === selected);
   const selectedTile = discard && self?.hand?.find((tile) => tile.id === discard.tileId);
@@ -417,20 +487,24 @@ export function MahjongTable({
   );
   const closeHelp = () => {
     setHelp(false);
-    helpTrigger.current?.focus();
+    (duo ? helpTrigger : menuTrigger).current?.focus();
   };
   async function fullScreen() {
     const touchViewport = viewport.current?.closest('.app-viewport--touch');
     try {
-      setFullScreenError('');
+      setFullScreenError(null);
       if (document.fullscreenElement) {
         await document.exitFullscreen();
+        return;
+      }
+      if (!duo && !canFullscreen) {
+        setFullScreenError('enter');
         return;
       }
       const target = touchViewport ?? viewport.current;
       await target?.requestFullscreen();
     } catch {
-      setFullScreenError('浏览器暂不支持全屏，可手动横置手机或在普通页面继续打牌');
+      setFullScreenError(document.fullscreenElement ? 'exit' : 'enter');
       return;
     }
     if (!touchViewport) return;
@@ -446,9 +520,33 @@ export function MahjongTable({
       if (document.fullscreenElement === viewport.current) await document.exitFullscreen();
       onRoomOptions?.();
     } catch {
-      setFullScreenError('请先退出全屏，再打开房间选项');
+      setFullScreenError('exit');
     }
   }
+  const tools = (
+    <>
+      <span className="table-room">房间 {room.id}</span>
+      {onSoundModeChange && <SoundSettings mode={soundMode} onChange={onSoundModeChange} />}
+      {duo && <TableHistory history={history} />}
+      {onRoomOptions && <button onClick={() => void roomOptions()}>房间选项</button>}
+      <button
+        type="button"
+        ref={helpTrigger}
+        aria-haspopup="dialog"
+        aria-expanded={help}
+        onClick={() => setHelp(true)}
+      >
+        规则说明
+      </button>
+      {!duo && !isFullscreen && !canFullscreen && standalone ? (
+        <span className="standalone-status">已在独立窗口打开</span>
+      ) : (
+        <button type="button" className="fullscreen-toggle" onClick={() => void fullScreen()}>
+          {isFullscreen ? '退出全屏' : duo || canFullscreen ? '全屏' : '全屏帮助'}
+        </button>
+      )}
+    </>
+  );
   const content = (
     <>
       <div
@@ -465,24 +563,19 @@ export function MahjongTable({
           }
         }}
       >
-        <span className="table-room">房间 {room.id}</span>
-        {onSoundModeChange && <SoundSettings mode={soundMode} onChange={onSoundModeChange} />}
-        <TableHistory history={history} />
-        {onRoomOptions && <button onClick={() => void roomOptions()}>房间选项</button>}
-        <button
-          type="button"
-          ref={helpTrigger}
-          aria-haspopup="dialog"
-          aria-expanded={help}
-          onClick={() => setHelp(true)}
-        >
-          规则说明
-        </button>
-        <button type="button" className="fullscreen-toggle" onClick={() => void fullScreen()}>
-          {isFullscreen ? '退出全屏' : '全屏'}
-        </button>
+        {duo ? (
+          tools
+        ) : (
+          <TableTools connected={connected} history={history} trigger={menuTrigger}>
+            {tools}
+          </TableTools>
+        )}
       </div>
-      <div className={`table-board${hasSeals ? ' has-action-seals' : ''}`} ref={board}>
+      <div
+        style={duo ? undefined : ({ '--hand-count': sortedHand.length } as CSSProperties)}
+        className={`table-board${hasSeals ? ' has-action-seals' : ''}`}
+        ref={board}
+      >
         <div className="table-stage">
           <svg className="jinling-water" viewBox="0 0 300 100" aria-hidden="true">
             <use href={`${jinlingArt}#river-art`} />
@@ -495,11 +588,20 @@ export function MahjongTable({
             <use href={`${jinlingArt}#river-art`} />
           </svg>
           <div className="jinling-title">
-            <span>南京麻将</span>
+            <span>{duo ? '南京麻将' : '金陵牌室'}</span>
             <h2>{roomModeName(room)}</h2>
             <small>
               第 {round} 圈 · 第 {room.effectiveTurn} / {room.totalEffectiveDealerTurns} 庄
               {room.effectiveTurn === room.totalEffectiveDealerTurns ? ' · 末庄' : ''}
+              {!duo && (
+                <>
+                  {' '}
+                  ·{' '}
+                  <span role="heading" aria-level={2}>
+                    第 {room.hand} 手
+                  </span>
+                </>
+              )}
             </small>
           </div>
           <TableNotification notice={notification} />
@@ -508,7 +610,9 @@ export function MahjongTable({
               if (!player) return null;
               const revealed = handForWinner(seat);
               const relative = relativeSeat(room, seat);
-              const active = enabled && seat === room.self && room.actions.choices.length > 0;
+              const active =
+                seat === turnSeat ||
+                (enabled && seat === room.self && room.actions.choices.length > 0);
               const robSource =
                 room.responseWindow?.source === 'bu-gang' && room.responseWindow.actorSeat === seat;
               const count = player.discards.length;
@@ -548,7 +652,7 @@ export function MahjongTable({
                       <RevealedHand hand={revealed} small />
                     </div>
                   ) : (
-                    relative !== 0 && <StandingHand player={player} relative={relative} />
+                    relative !== 0 && <StandingHand player={player} relative={relative} duo={duo} />
                   )}
                   <div
                     className={
@@ -573,7 +677,7 @@ export function MahjongTable({
                       style={
                         {
                           '--columns': columns,
-                          '--rows': Math.max(3, Math.ceil(layoutCount / columns)),
+                          '--rows': Math.max(duo ? 3 : 2, Math.ceil(layoutCount / columns)),
                         } as CSSProperties
                       }
                     >
@@ -618,7 +722,7 @@ export function MahjongTable({
             {(duo ? [2, 0] : [2, 1, 0, 3]).map((relative) => (
               <span
                 key={relative}
-                className={`jinling-wind jinling-wind--${relative}`}
+                className={`jinling-wind jinling-wind--${relative}${turnDirection === relative ? ' is-current' : ''}`}
                 aria-hidden="true"
               >
                 {duo ? (relative === 0 ? '你' : '对手') : winds[(room.self + relative) % 4]}
@@ -638,7 +742,7 @@ export function MahjongTable({
               </div>
             )}
             <div className="table-hand-info">
-              <h2 className="table-hand-label">第 {room.hand} 手</h2>
+              {duo && <h2 className="table-hand-label">第 {room.hand} 手</h2>}
               {room.remainingFlowers !== undefined && (
                 <small className="remaining-flowers">余花 {room.remainingFlowers}</small>
               )}
@@ -648,13 +752,14 @@ export function MahjongTable({
               <small>余牌</small>
             </strong>
 
-            <span className="jinling-dealer" title={room.players[room.dealer]?.name}>
-              {room.players[room.dealer]?.name ??
-                (duo ? (room.self === room.dealer ? '你' : '对手') : `${winds[room.dealer]}位`)}
-              坐庄
-            </span>
+            {duo && (
+              <span className="jinling-dealer" title={room.players[room.dealer]?.name}>
+                {room.players[room.dealer]?.name ?? (room.self === room.dealer ? '你' : '对手')}
+                坐庄
+              </span>
+            )}
           </div>
-          {latestDiscard && (
+          {duo && latestDiscard && (
             <div className="last-discard-note">
               <span className="last-discard-tile">
                 <MahjongTile tile={latestDiscard} small />
@@ -760,13 +865,9 @@ export function MahjongTable({
                 : '等待恢复'}
             </button>
           )}
-          {fullScreenError && (
-            <div className="fullscreen-error" role="status">
-              {fullScreenError}
-              <button onClick={() => setFullScreenError('')}>知道了</button>
-            </div>
-          )}
+          {duo && fullscreenNotice}
         </div>
+        {!duo && fullscreenNotice}
         {help && (
           <div
             className="rules-dialog"
@@ -813,7 +914,7 @@ export function MahjongTable({
   );
   return (
     <section
-      className={`table table--game table--jinling${duo ? ' table--duo' : ''}`}
+      className={`table table--game table--jinling${duo ? ' table--duo' : ' table--immersive'}`}
       aria-label="麻将桌"
       ref={viewport}
       onClickCapture={(event) => {
@@ -835,7 +936,9 @@ export function MahjongTable({
         if (seal) sealPress.current = { x, y, time, navigation: !!seal.dataset.navigation };
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && !event.defaultPrevented) clearSelection();
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        if (fullScreenError && !duo) dismissFullscreenNotice();
+        else clearSelection();
       }}
     >
       <div className="table-frame">{content}</div>

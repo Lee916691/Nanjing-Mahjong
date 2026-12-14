@@ -1,0 +1,10 @@
+{
+  "name": "金陵牌室 · 南京麻将",
+  "short_name": "金陵牌室",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#123d33",
+  "background_color": "#123d33",
+  "icons": [{ "src": "/jinling.png", "sizes": "512x512", "type": "image/png" }]
+}

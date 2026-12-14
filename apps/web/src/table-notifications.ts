@@ -120,7 +120,9 @@ export function collectTableNotices(
   cursor: ReturnType<typeof createNotificationCursor>,
   room: RoomView,
 ): TableNotice[] {
-  return collectTableEvents(cursor, room).flatMap(
-    (event) => notificationForEvent(event, room.players) ?? [],
+  return collectTableEvents(cursor, room).flatMap((event) =>
+    room.ruleSetId === 'nanjing-open' && event.type === 'tile-discarded'
+      ? []
+      : (notificationForEvent(event, room.players) ?? []),
   );
 }

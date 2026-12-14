@@ -138,10 +138,15 @@ async function expectMeldOutline(page: Page, kind: 'peng' | 'bu-gang', count: nu
   });
 }
 
+async function showTools(page: Page) {
+  const menu = page.getByRole('button', { name: '牌桌菜单' });
+  if ((await menu.getAttribute('aria-expanded')) === 'false') await menu.click();
+}
 const soundSettings = (page: Page) => page.getByRole('button', { name: '音效设置' });
 const soundOption = (page: Page, name: '晓晓' | '学姐' | '静音') =>
   page.getByRole('button', { name, exact: true });
 async function selectSound(page: Page, name: '晓晓' | '学姐' | '静音') {
+  await showTools(page);
   await soundSettings(page).click();
   await soundOption(page, name).click();
 }
@@ -202,6 +207,7 @@ test('chooses and persists both voices and mute without replaying queued or hist
   page,
 }) => {
   const { room, publish } = await mount(page);
+  await showTools(page);
   await soundSettings(page).click();
   await expect(soundOption(page, '晓晓')).toHaveAttribute('aria-pressed', 'true');
   await soundOption(page, '静音').click();
@@ -235,17 +241,24 @@ test('chooses and persists both voices and mute without replaying queued or hist
     ]);
 
   await page.reload();
-  await expect(soundSettings(page)).toHaveAttribute('aria-expanded', 'false');
+  // Do not activate audio with a menu click before the first incoming event.
+  await expect(page.getByRole('button', { name: '牌桌菜单' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
   expect(await played(page)).toEqual([]);
   expect(await targets(page)).toEqual([]);
   publish([peng]);
   await expect.poll(() => targets(page)).toContain(String(room.tableEvents.at(-1)!.id));
   expect(await played(page)).toEqual([]);
+  await showTools(page);
+  await expect(soundSettings(page)).toHaveAttribute('aria-expanded', 'false');
   await soundSettings(page).click();
   await expect(soundOption(page, '学姐')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
   await expect(soundSettings(page)).toBeFocused();
   await expect(soundOption(page, '学姐')).toHaveCount(0);
+  await showTools(page);
   await soundSettings(page).click();
   await page.locator('.table-room').click();
   await expect(soundOption(page, '学姐')).toHaveCount(0);
@@ -253,6 +266,7 @@ test('chooses and persists both voices and mute without replaying queued or hist
   await expect.poll(() => played(page)).toEqual(['/sounds/xuejie/peng.wav']);
   await selectSound(page, '静音');
   await page.reload();
+  await showTools(page);
   await soundSettings(page).click();
   await expect(soundOption(page, '静音')).toHaveAttribute('aria-pressed', 'true');
 });
@@ -428,6 +442,7 @@ test.describe('touch landscape broadcasts', () => {
     await selectSound(page, '静音');
     await page.setViewportSize({ width: 640, height: 320 });
     await expect(page.locator('.app-viewport--touch.app-viewport--landscape')).toHaveCount(1);
+    await showTools(page);
     await soundSettings(page).tap();
     await expect(page.getByRole('group', { name: '音效选项' })).toBeInViewport({ ratio: 1 });
     await expect(soundOption(page, '静音')).toHaveAttribute('aria-pressed', 'true');
@@ -632,6 +647,7 @@ test('long names, multi-winner result and expanded history keep the sound toggle
   await expect(page.locator('.result-winner')).toHaveCount(3);
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 768 });
+    await showTools(page);
     const toggle = soundSettings(page);
     await expect(toggle).toBeVisible();
     await selectSound(page, '晓晓');
@@ -644,11 +660,11 @@ test('long names, multi-winner result and expanded history keep the sound toggle
     await expect(next).toBeVisible();
     await expect(next).toBeEnabled();
     const [button, dialog, history] = await Promise.all([
-      toggle.boundingBox(),
+      page.getByRole('button', { name: '牌桌菜单' }).boundingBox(),
       page.locator('.hand-result').boundingBox(),
       page.locator('.table-history').boundingBox(),
     ]);
-    expect(button!.y + button!.height).toBeLessThanOrEqual(history!.y);
+    expect(button!.x).toBeGreaterThanOrEqual(history!.x + history!.width);
     expect(history!.y + history!.height).toBeLessThanOrEqual(dialog!.y);
     for (const selector of [
       '.table',

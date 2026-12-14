@@ -69,11 +69,9 @@ async function expectFourSidedRivers(page: Page) {
   expect(across!.y + across!.height).toBeLessThanOrEqual(center.y + 1);
   expect(left!.x + left!.width).toBeLessThanOrEqual(center.x + 1);
   expect(right!.x).toBeGreaterThanOrEqual(center.x + center.width - 1);
-  const discard = await page.locator('.last-discard-note').boundingBox();
-  const rightOpen = await page.locator('.seat-region--1 .player-open').boundingBox();
-  if (discard && rightOpen) {
-    expect(discard.y + discard.height).toBeLessThanOrEqual(rightOpen.y + 1);
-  }
+  await expect(page.locator('.last-discard-note')).toHaveCount(0);
+  await expect(page.locator('.river .tile.latest')).toHaveCount(1);
+  await expect(page.locator('.jinling-wind.is-current')).toHaveCount(1);
   await expect(page.locator('.player-open .owned-label')).toHaveCount(0);
   for (const [seat, angle] of [0, -90, 180, 90].entries()) {
     const river = page.locator(`.river--${seat} .discard-grid`);
@@ -319,6 +317,18 @@ for (const duo of [false, true]) {
       }
       await expect(page.locator('.hand .tile')).toHaveCount(14);
       await expect(page.locator('.hand .draw-label')).toHaveCount(0);
+      if (!duo) {
+        const stage = (await page.locator('.table-stage').boundingBox())!;
+        expect(Math.abs(stage.width - width!)).toBeLessThan(2);
+        expect(Math.abs(stage.height - height!)).toBeLessThan(2);
+        await expect(page.locator('.header')).not.toBeVisible();
+        expect(
+          (await page.locator('.hand .tile').first().boundingBox())!.height / height!,
+        ).toBeGreaterThan(0.125);
+        expect(
+          (await page.locator('.river--0 .tile').first().boundingBox())!.width / tableScale,
+        ).toBeGreaterThan(32);
+      }
       const hand = page.locator('.hand');
       const size = await hand.locator('.tile').first().boundingBox();
       expect(size!.width / tableScale).toBeGreaterThanOrEqual(36 - 0.5);
@@ -342,7 +352,9 @@ for (const duo of [false, true]) {
             .evaluate((node) => parseFloat(getComputedStyle(node).fontSize)),
         ).toBeGreaterThanOrEqual(14);
       expect(
-        (await page.locator('.last-discard-tile .tile').boundingBox())!.width / tableScale,
+        (await page
+          .locator(duo ? '.last-discard-tile .tile' : '.river .tile.latest')
+          .boundingBox())!.width / tableScale,
       ).toBeGreaterThanOrEqual(28 - 0.5);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
@@ -796,7 +808,9 @@ for (const [first, second] of [
       new Set(['p0', 'p1', 'p2', 'p3']),
       room.secret,
     ).actions.choices.find((choice) => choice.kind === first)!;
-    await target.tap();
+    // The middle target is under the previous 杠 button. A rapid tap at the same
+    // point is deliberately suppressed; make a distinct tap on the left of the face.
+    await target.tap({ position: { x: 12, y: 28 } });
     await expect(page.locator('.hand .drawn')).toHaveAttribute('data-face', '8筒');
     expect(commands.map((command) => command.token)).toEqual([expected.token]);
     await gang.tap();
@@ -1025,12 +1039,13 @@ test('touch selection and open panels survive rotation; pending and lost acknowl
   await page.locator('.table-history > summary').click();
   await page.setViewportSize({ width: 844, height: 390 });
   const rules = page.getByRole('button', { name: '规则说明', exact: true });
+  await page.getByRole('button', { name: '牌桌菜单' }).tap();
   await rules.click();
   await page.setViewportSize({ width: 740, height: 360 });
   await expect(page.getByRole('dialog', { name: '规则说明' })).toBeVisible();
   await expect(page.locator('.hand .selected')).toHaveCount(1);
   await page.getByRole('button', { name: '关闭规则说明' }).click();
-  await expect(rules).toBeFocused();
+  await expect(page.getByRole('button', { name: '牌桌菜单' })).toBeFocused();
   await tile.evaluate((node) => node.parentElement!.scrollBy({ left: 80 }));
   expect(commands).toEqual([]);
   let release!: () => void;
@@ -1115,11 +1130,11 @@ for (const duo of [false, true]) {
         const toolbar = surface.locator('.table-toolbar');
         const rules = toolbar.getByRole('button', { name: '规则说明', exact: true });
         const fullscreen = toolbar.getByRole('button', { name: '全屏', exact: true });
-        await expect(toolbar.locator(':scope > button')).toHaveText([
-          '房间选项',
-          '规则说明',
-          '全屏',
-        ]);
+        const menu = toolbar.getByRole('button', { name: '牌桌菜单' });
+        if (!duo) await menu.click();
+        await expect(
+          toolbar.locator(duo ? ':scope > button' : '.table-menu-panel > button'),
+        ).toHaveText(['房间选项', '规则说明', '全屏']);
         await expect(fullscreen).toBeInViewport({ ratio: 0.99 });
         await expect(rules).toBeInViewport({ ratio: 0.99 });
         if (device === 'desktop') {
@@ -1161,7 +1176,7 @@ for (const duo of [false, true]) {
         }
         await catalog.press('Escape');
         await expect(dialog).toHaveCount(0);
-        await expect(rules).toBeFocused();
+        await expect(duo ? rules : menu).toBeFocused();
         expect(commands).toEqual([]);
       }
     } finally {
@@ -1178,6 +1193,7 @@ test('fullscreen rejection, small viewports and finished rooms remain usable', a
     Element.prototype.requestFullscreen = () => Promise.reject(new Error('not allowed'));
   });
   const { room } = await mount(page, anGangRoom());
+  await page.getByRole('button', { name: '牌桌菜单' }).click();
   await page.getByRole('button', { name: '全屏', exact: true }).click();
   await expect(page.locator('.fullscreen-error')).toContainText('手动横置');
   await expect(page.locator('.fullscreen-error')).not.toContainText('F11');
@@ -1205,6 +1221,7 @@ test('fullscreen rejection, small viewports and finished rooms remain usable', a
   await expectSharedScreen(page);
   await page.locator('.hand .tile:enabled').first().click();
   await expect(page.locator('.hand .selected')).toBeEnabled();
+  await page.getByRole('button', { name: '牌桌菜单' }).click();
   await page.getByRole('button', { name: '房间选项', exact: true }).click();
   await expect(page.getByRole('button', { name: '返回牌桌', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '查看结算明细', exact: true }).click();
@@ -1285,6 +1302,7 @@ test('native fullscreen owns its safe area and exiting preserves the selected ti
     (node as HTMLElement).style.setProperty('--safe-top', '8px');
     (node as HTMLElement).style.setProperty('--safe-bottom', '8px');
   });
+  await page.getByRole('button', { name: '牌桌菜单' }).tap();
   await page.getByRole('button', { name: '全屏', exact: true }).tap();
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
   await expect(page.locator('html')).toHaveAttribute('data-orientation-request', 'landscape');
@@ -1293,13 +1311,16 @@ test('native fullscreen owns its safe area and exiting preserves the selected ti
   expect(hand.x).toBeGreaterThanOrEqual(24);
   expect(hand.x + hand.width).toBeLessThanOrEqual(844 - 24);
   await page.screenshot({ path: info.outputPath('phone-fullscreen.png') });
+  await page.getByRole('button', { name: '牌桌菜单' }).tap();
   await page.getByRole('button', { name: '退出全屏', exact: true }).tap();
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
   await expect(page.locator('.hand .selected')).toBeEnabled();
+  await page.getByRole('button', { name: '牌桌菜单' }).tap();
   await page.getByRole('button', { name: '全屏', exact: true }).tap();
   await expect
     .poll(() => page.evaluate(() => document.fullscreenElement?.matches('.app-viewport')))
     .toBe(true);
+  await page.getByRole('button', { name: '牌桌菜单' }).tap();
   await page.getByRole('button', { name: '房间选项', exact: true }).tap();
   await expect(page.getByRole('button', { name: '返回牌桌', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.fullscreenElement?.matches('.app-viewport'))).toBe(
@@ -1312,6 +1333,7 @@ test('native fullscreen owns its safe area and exiting preserves the selected ti
   expect(await page.evaluate(() => document.fullscreenElement?.matches('.app-viewport'))).toBe(
     true,
   );
+  await page.getByRole('button', { name: '牌桌菜单' }).tap();
   await page.getByRole('button', { name: '退出全屏', exact: true }).tap();
   await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
   expect(commands).toEqual([]);
@@ -1366,4 +1388,45 @@ test('a two-player winning action still uses the original legal choices on a pho
   await page.getByRole('button', { name: '胡', exact: true }).tap();
   await expect(page.locator('.hand-result')).toBeVisible();
   expect(commands).toHaveLength(1);
+});
+
+test('iPhone-style missing element fullscreen offers home screen help without leaving the hand', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 852, height: 393 });
+  await page.addInitScript(() =>
+    Object.defineProperty(Element.prototype, 'requestFullscreen', { value: undefined }),
+  );
+  const { commands } = await mount(page, anGangRoom());
+  const tile = page.locator('.hand .tile:enabled').first();
+  await tile.tap();
+  const menu = page.getByRole('button', { name: '牌桌菜单' });
+  await menu.tap();
+  await expect(page.getByRole('button', { name: '全屏', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '全屏帮助' }).tap();
+  await expect(page.locator('.fullscreen-error')).toContainText('添加到主屏幕');
+  await page.screenshot({ path: info.outputPath('home-screen-help.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.getByRole('button', { name: '知道了' }).tap();
+  await expect(tile).toHaveAttribute('aria-pressed', 'true');
+  await expect(menu).toBeFocused();
+  await menu.tap();
+  await page.getByRole('button', { name: '全屏帮助' }).tap();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.fullscreen-error')).toHaveCount(0);
+  await menu.tap();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(tile).toHaveAttribute('aria-pressed', 'true');
+  expect(commands).toEqual([]);
+  const manifest = await page.locator('link[rel="manifest"]').getAttribute('href');
+  const data = await (await page.request.get(manifest!)).json();
+  expect(data).toMatchObject({ display: 'standalone', start_url: '/' });
+  const icon = await page.locator('link[rel="apple-touch-icon"]').getAttribute('href');
+  expect((await page.request.get(icon!)).headers()['content-type']).toContain('image/png');
+  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+  await page.reload();
+  await menu.tap();
+  await expect(page.getByText('已在独立窗口打开')).toBeVisible();
+  await expect(page.getByRole('button', { name: '全屏帮助' })).toHaveCount(0);
 });

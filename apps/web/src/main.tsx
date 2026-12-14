@@ -6,6 +6,7 @@ import './styles.css';
 import './table.css';
 import './playing-table.css';
 import './jinling-table.css';
+import './immersive-table.css';
 import './jinling-lobby.css';
 
 createRoot(document.getElementById('root') as HTMLElement).render(

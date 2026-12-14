@@ -69,7 +69,8 @@ test('queues ordered live facts through React updates and keeps history silent o
     { type: 'ming-gang', hand: 1, seat: 3, fromSeat: 2, tile: { family: 'tong', label: '9筒' } },
   ]);
   const notice = page.locator('.table-event-notice');
-  await expect(notice).toHaveText('玩家1（南位）打出 1万');
+  await expect(notice).toHaveText('玩家2（西位）碰牌成立：1万');
+  await expect(page.locator('.table-history')).toContainText('玩家1（南位）打出 1万');
   // An older snapshot must not erase the current queue or repeat the first fact.
   control.snapshot = old;
   await expect(notice).toHaveText('玩家2（西位）碰牌成立：1万', { timeout: 6000 });

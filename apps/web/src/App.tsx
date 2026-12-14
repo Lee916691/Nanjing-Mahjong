@@ -386,21 +386,23 @@ export function App() {
   }
   return (
     <main ref={pageRoot} className={playing ? 'game-shell' : 'shell jinling-lobby'}>
-      <header className="header">
-        <div className="brand">
-          <span className="brand-mark">南</span>
-          <span>南京麻将</span>
-        </div>
-        <span className={connected ? 'connection online' : 'connection'}>
-          {away
-            ? '已暂离牌桌'
-            : connected
-              ? '已连接'
-              : room
-                ? '正在重连并恢复房间状态'
-                : '正在连接服务'}
-        </span>
-      </header>
+      {(!playing || duo) && (
+        <header className="header">
+          <div className="brand">
+            <span className="brand-mark">南</span>
+            <span>南京麻将</span>
+          </div>
+          <span className={connected ? 'connection online' : 'connection'}>
+            {away
+              ? '已暂离牌桌'
+              : connected
+                ? '已连接'
+                : room
+                  ? '正在重连并恢复房间状态'
+                  : '正在连接服务'}
+          </span>
+        </header>
+      )}
       {(room?.status === 'waiting' || away) && (
         <SoundSettings mode={soundMode} onChange={changeSound} />
       )}

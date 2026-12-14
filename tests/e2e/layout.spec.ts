@@ -190,6 +190,7 @@ test('four-sided table stays readable with full rivers, melds, flowers and a dra
     await handTile.click();
     await expect(handTile).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.action-hint')).not.toContainText('再点这张牌出牌');
+    await page.getByRole('button', { name: '牌桌菜单' }).click();
     await page.getByRole('button', { name: '规则说明', exact: true }).click();
     const rules = page.getByRole('dialog', { name: '规则说明', exact: true });
     await expect(rules).toContainText('向上取整至 5 的倍数');
@@ -199,8 +200,9 @@ test('four-sided table stays readable with full rivers, melds, flowers and a dra
     await rules.getByRole('button', { name: '关闭规则说明' }).click();
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.screenshot({ path: testInfo.outputPath('table-midgame-1920.png'), fullPage: true });
+    await page.getByRole('button', { name: '牌桌菜单' }).click();
     await page.getByRole('button', { name: '全屏', exact: true }).click();
-    await expect(page.getByRole('button', { name: '退出全屏', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '牌桌菜单' }).click();
     await page.getByRole('button', { name: '退出全屏', exact: true }).click();
     // The score card uses the same rule evaluator and snapshot formatter as production.
     const scoreDeck = createNanjingMahjongDeck();
@@ -289,6 +291,7 @@ test('four-sided table stays readable with full rivers, melds, flowers and a dra
     await page.screenshot({ path: testInfo.outputPath('table-settlement.png'), fullPage: true });
     await page.getByRole('button', { name: '查看牌桌', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '本局结算', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: '牌桌菜单' }).click();
     await page.getByRole('button', { name: '房间选项', exact: true }).last().click();
     await page.getByRole('button', { name: '查看结算明细', exact: true }).click();
     await expect(page.locator('.score-log code')).toHaveText('(10+10+6+2)×2=56');

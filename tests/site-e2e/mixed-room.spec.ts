@@ -72,12 +72,14 @@ for (const { name, width, height, touch } of viewports) {
         await expect(
           friend.locator('.player-badge').getByText('雨雀', { exact: true }),
         ).toHaveCount(2);
+        await friend.getByRole('button', { name: '牌桌菜单' }).click();
         await friend.getByRole('button', { name: '房间选项', exact: true }).last().click();
         await friend.getByRole('button', { name: '暂离房间，返回大厅' }).click();
         await friend.getByRole('button', { name: '确认暂离' }).click();
         await expect(host.getByRole('alert')).toContainText('牌局已暂停');
         await friend.getByRole('button', { name: '返回原房间' }).click();
         await expect(host.getByRole('alert')).toHaveCount(0);
+        await friend.getByRole('button', { name: '牌桌菜单' }).click();
         await friend.getByRole('button', { name: '房间选项', exact: true }).last().click();
         await friend.getByRole('button', { name: '提前结束本将', exact: true }).click();
         await friend.getByRole('button', { name: '确认结束', exact: true }).click();

@@ -215,7 +215,8 @@ describe('history lifecycle', () => {
     expect(updateTableHistory(history, room)).toEqual(updateTableHistory(null, room));
     room.revision++;
     room.tableEvents.push(discard(3));
-    expect(collectTableNotices(cursor, room).map((notice) => notice.id)).toEqual([3]);
+    expect(collectTableNotices(cursor, room)).toEqual([]);
+    expect(cursor.sequence).toBe(3);
     expect(updateTableHistory(history, room).records.map((record) => record.id)).toEqual([1, 2, 3]);
   });
 });

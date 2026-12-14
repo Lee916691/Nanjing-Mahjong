@@ -128,17 +128,34 @@ describe('public event notification wording', () => {
 });
 
 describe('notification cursor and recovery', () => {
+  const live = (id: number, sequence = id): TableEvent => ({
+    ...base,
+    id,
+    sequence,
+    type: 'an-gang',
+    seat: 0,
+    tile,
+  });
+  it('retains discards for history but not queued text over the four-player table', () => {
+    const cursor = createNotificationCursor();
+    const room = state();
+    collectTableNotices(cursor, room);
+    room.tableEvents = [event(1), live(2)];
+    expect(collectTableNotices(cursor, room).map((n) => n.id)).toEqual([2]);
+    expect(notificationForEvent(room.tableEvents[0]!, room.players)?.text).toContain('打出');
+  });
+
   it('baselines history, sorts independent sequences and suppresses IDs and stale snapshots', () => {
     const cursor = createNotificationCursor();
     const room = state();
-    room.tableEvents = [event(10, 100)];
+    room.tableEvents = [live(10, 100)];
     expect(collectTableNotices(cursor, room)).toEqual([]);
-    room.tableEvents = [event(12, 102), event(10, 100), event(11, 101)];
+    room.tableEvents = [live(12, 102), live(10, 100), live(11, 101)];
     expect(collectTableNotices(cursor, room).map((notice) => notice.id)).toEqual([11, 12]);
     expect(collectTableNotices(cursor, room)).toEqual([]);
-    room.tableEvents = [event(10, 100)];
+    room.tableEvents = [live(10, 100)];
     expect(collectTableNotices(cursor, room)).toEqual([]);
-    room.tableEvents = [event(12, 102), event(13, 103)];
+    room.tableEvents = [live(12, 102), live(13, 103)];
     expect(collectTableNotices(cursor, room).map((notice) => notice.id)).toEqual([13]);
   });
 
@@ -146,16 +163,16 @@ describe('notification cursor and recovery', () => {
     let cursor = createNotificationCursor();
     const room = state();
     collectTableNotices(cursor, room);
-    room.tableEvents = [event(1)];
+    room.tableEvents = [live(1)];
     expect(collectTableNotices(cursor, room)).toHaveLength(1);
     cursor = createNotificationCursor();
-    room.tableEvents = [event(1), event(2)];
+    room.tableEvents = [live(1), live(2)];
     expect(collectTableNotices(cursor, room)).toEqual([]);
-    room.tableEvents.push(event(3));
+    room.tableEvents.push(live(3));
     expect(collectTableNotices(cursor, room).map((notice) => notice.id)).toEqual([3]);
     room.id = 'another-room';
     expect(collectTableNotices(cursor, room)).toEqual([]);
-    room.tableEvents.push(event(4));
+    room.tableEvents.push(live(4));
     expect(collectTableNotices(cursor, room).map((notice) => notice.id)).toEqual([4]);
   });
 
@@ -191,7 +208,7 @@ describe('notification cursor and recovery', () => {
     room.tableEvents = [];
     room.status = 'waiting';
     expect(collectTableNotices(cursor, room)).toEqual([]);
-    room.tableEvents = [event(7, 7)];
+    room.tableEvents = [live(7, 7)];
     expect(collectTableNotices(cursor, room)).toHaveLength(1);
   });
 });

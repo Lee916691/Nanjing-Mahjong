@@ -1,5 +1,12 @@
 # 好友联机版实施与验收记录
 
+## 2026-12-14 四人沉浸横屏牌桌（本地完成，未部署）
+
+- 已按[四人牌桌方案](four-player-table-experience.md)铺开安全视口，放大手牌与前两行弃牌，改为左右竖排手牌、行牌方罗盘和右上菜单；最新弃牌在原位标记，保留公开历史及声音。未改游戏规则、服务端或双人入口。[常规横屏](screenshots/immersive-four-phone.jpg) · [桌面副露](screenshots/immersive-four-desktop.jpg)
+- 四人用服务端实际洗牌、合法出牌及过牌指令走到流局。此次牌墙余 0，四家各 18 张，手机 844×390 收起结算后核对全部 72 张的牌面和顺序，未溢出或遮挡。[本手流局](screenshots/immersive-four-draw.jpg)。另用显示快照验证 16→17 张时仅缩牌河、四家各 24 张同时出现四个响应键、单家 43 张及竖置侧转。640×320 小屏已修复「碰」遮住第三行的问题。[模拟压力画面](screenshots/immersive-four-stress.jpg)不代表一副牌能打出 96 张弃牌。
+- 已按[手机体验第 13 节](mobile-game-experience.md)增加独立启动清单及图标，验证标准全屏进入退出、拒绝、无 API 和已独立启动的分支。[全屏帮助](screenshots/immersive-four-fullscreen.jpg)。截图均为本地 Chromium；未在 iPhone 上实测 Safari 工具栏、安全区、主屏幕安装和独立窗口会话，也未在 Android 真机验收。
+- 本地通过：`npm test`（核心 1019、服务端 156、AI 31），Web 与 Cloud Vitest 合计 197，Worker Playwright 四人及共用流程 67 项通过，另在加入洗牌至流局用例后复跑牌河文件 2 项通过；Node 浏览器流程 2 项通过。工作区与 Cloud 类型检查、构建、源码 ESLint、全库格式与 `git diff --check` 通过。沿用现有验证范围，Vitest 排除 `.sites-runtime`、`.site-artifacts`，ESLint 另排除 `data`。涉及回环连接的服务端及浏览器测试在允许本机网络的环境执行。
+
 ## 2026-12-14 四人规则 V1.0.17（本地验收完成，未部署）
 
 - 已同步[规则规范](nanjing-mahjong-rules.md)、核心裁决、房间恢复、人机相关判断及四人计分说明。弃牌奖罚待无胡确认，保留原杠后承包依据；末张只胡或过，末张花杠结清；修正三嘴、风牌三清、地胡叠加和放弃抢补杠胡后的过手限制。双人未重新开放，既有历史账目不重算。

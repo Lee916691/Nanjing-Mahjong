@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 300" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="mist" x2="0" y2="1">
+      <stop stop-color="#96b99b" stop-opacity=".20"/>
+      <stop offset="1" stop-color="#96b99b" stop-opacity=".03"/>
+    </linearGradient>
+    <path id="eave" d="M-20 0Q-15 4 0-7Q15 4 20 0L13 5H-13Z"/>
+  </defs>
+  <path fill="url(#mist)" d="M0 82L24 75 70 97 111 90 177 128 198 121 316 155 324 149 412 182 612 192H0ZM1600 87L1561 76 1497 97 1456 94 1392 119 1300 99 1234 134 1217 129 1112 171 926 194H1600Z"/>
+  <g fill="#082e26" opacity=".42">
+    <path d="M0 102Q64 158 111 135L158 148 207 137 320 179 502 193H0ZM1600 143L1524 129 1458 149 1414 137 1389 142 1321 160 1280 149 1197 175 1028 193H1600Z"/>
+    <g transform="translate(1414 138)">
+      <path d="M-13 1L-7-57H7L13 1ZM-1-57V-76H1V-57Z"/>
+      <use href="#eave" y="-11"/><use href="#eave" transform="translate(0 -21)scale(.93)"/>
+      <use href="#eave" transform="translate(0 -31)scale(.86)"/><use href="#eave" transform="translate(0 -41)scale(.8)"/>
+      <use href="#eave" transform="translate(0 -51)scale(.73)"/><use href="#eave" transform="translate(0 -61)scale(.66)"/>
+    </g>
+  </g>
+  <path fill="none" stroke="#dfc38a" stroke-opacity=".12" d="M14 205h97m13 3h53m1-8h111m-90 15h43m1045-8h110m24 3h71m-101 8h68m59-16h48m-238 25h65m-180-27h58"/>
+</svg>

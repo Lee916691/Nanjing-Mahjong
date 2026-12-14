@@ -79,7 +79,8 @@ it.each([0, 1, 2, 3])(
     try {
       socket.connect();
       await vi.advanceTimersByTimeAsync(150);
-      expect(noticeIds).toEqual([1, 2]);
+      // Ordinary discards stay in the river, history and audio, not the notice queue.
+      expect(noticeIds).toEqual([2]);
       expect(sounds).toEqual(['discard', 'four-winds-gathered']);
       push.error(new Error('stream interrupted'));
       await vi.advanceTimersByTimeAsync(0);
@@ -89,13 +90,13 @@ it.each([0, 1, 2, 3])(
       current = snapshot();
       await vi.advanceTimersByTimeAsync(300);
       expect(polls).toBeGreaterThan(0);
-      expect(noticeIds).toEqual([1, 2, 5]);
+      expect(noticeIds).toEqual([2]);
       await vi.advanceTimersByTimeAsync(30000);
       expect(streams).toBeGreaterThan(1);
-      expect(noticeIds).toEqual([1, 2, 5]);
+      expect(noticeIds).toEqual([2]);
       expect(feedbackIds).toEqual(current.tableEvents.map((event) => event.id));
       expect(sounds).toEqual(['discard', 'four-winds-gathered', 'discard']);
-      expect(history!.records.map((record) => record.id)).toEqual(noticeIds);
+      expect(history!.records.map((record) => record.id)).toEqual([1, 2, 5]);
       expect(history!.records[1]!.text).toBe('玩家0（东位）四风归齐成立');
     } finally {
       socket.disconnect();

@@ -31,7 +31,7 @@ describe('table state wording', () => {
     room.current = 1;
     expect(tableStatus(room, true, false)).toEqual({ title: '', hint: '' });
     Object.assign(room.players[1]!, { name: '人机 V1.0.1', botVersion: '1.0.1' });
-    expect(tableStatus(room, true, false)).toEqual({ title: '人机 V1.0.1行牌中', hint: '' });
+    expect(tableStatus(room, true, false)).toEqual({ title: '', hint: '' });
     room.phase = 'waiting-for-draw';
     expect(tableStatus(room, true, false)).toEqual({ title: '', hint: '' });
     room.phase = 'unknown';
@@ -82,7 +82,11 @@ describe('table state wording', () => {
     expect(opponentTurn.current).toBe(1);
     for (const room of [discarder, opponentTurn]) {
       const html = render(room);
-      expect(html).toContain('最新弃牌');
+      if (room.players.length === 4) {
+        expect(html).toContain('tile small latest');
+        expect(html).not.toContain('last-discard-note');
+        expect(html.includes('jinling-wind--1 is-current')).toBe(room === opponentTurn);
+      } else expect(html).toContain('最新弃牌');
       expect(html).not.toMatch(/turn-banner|response-source|行动中|data-kind="(?:peng|pass)"/);
     }
   });

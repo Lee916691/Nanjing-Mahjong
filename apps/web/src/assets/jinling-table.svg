@@ -16,7 +16,10 @@
       <stop offset="1" stop-color="#a59979" />
     </linearGradient>
     <path id="foot-across" d="M-11 0H9l3-6H-8Z" />
-    <path id="foot-side" d="m-6-2 15 2 6-13-15-2Z" />
+    <rect id="foot-side" x="-11" y="-6" width="23" height="16" rx="1.5" />
+    <g id="blossom" fill="none" stroke="#d2dfab" stroke-opacity=".69" stroke-width=".7">
+      <path d="M0 -1C-5 -8 5 -8 0 -1ZM1 0C5 -7 9 1 1 0ZM.6 1C9 3 2 9 .6 1ZM-.6 1C-2 9 -9 3 -.6 1ZM-1 0C-9 1 -5 -7 -1 0Z" />
+    </g>
     <g id="upright-across" stroke-linejoin="round">
       <path d="M-10.8-24.8 9-25l3-5.6v23.7Q12-5.9 11.5-5L9.4-.8Q9 0 7.8 0H-9.6q-1.4-.1-1.4-2Z" fill="#234735" />
       <path d="M9.1-24.7 12-30v23.2l-2.9 6Z" fill="url(#ivory-edge)" />
@@ -28,16 +31,16 @@
       <path d="M-9.5-25.1h17M-7.4-31.4H10" fill="none" stroke="#fff6d6" stroke-opacity=".69" stroke-width=".8" />
       <path d="M-9.8-1q.2.6 1.3.6H7.6" fill="none" stroke="#172f25" stroke-width="1" />
     </g>
-    <g id="upright-side" stroke-linejoin="round">
-      <path d="M-5.9-27.2.1-40q.3-.8 1.3-.6l12.6 1.7q1.1.1 1.1 1.4v23.6q0 1-.5 1.8L9.7-.8Q9.2.2 8 0L-4.5-1.7q-1.5-.2-1.5-1.8Z" fill="#2a4d3b" />
-      <path d="m-5.7-27.3 14.8 1.9v23.8q0 1.3-1.5 1.2L-4.7-2q-1.1-.2-1.1-1.5Z" fill="url(#ivory-edge)" />
-      <path d="m6-25.9 3.2.5v24.3l-3.2-.5Z" fill="#4d7157" />
-      <path d="m9.1-25.5 5.9-12.6v24.2q0 .9-.5 1.8L9.1-.8Z" fill="url(#jade-resin)" />
-      <path d="m10.5-25 3.2-7v17.8l-3.2 7Z" fill="none" stroke="#aac5a5" stroke-width=".6" stroke-opacity=".46" />
-      <path d="m-5.9-27.3 6-12.8q.4-.9 1.5-.7l12.4 1.7q1.4.2.8 1.4L9.1-25.3Z" fill="url(#ivory-top)" />
-      <path d="m6-25.7 5.9-13.6 2.1.3q1.4.2.8 1.4L9.1-25.3Z" fill="#81a38a" />
-      <path d="m-4.8-27.4 10.4 1.5M.9-40.1l10.1 1.4" fill="none" stroke="#fff8dd" stroke-width=".85" />
-      <path d="m-4.7-2.7 11.6 1.6" fill="none" stroke="#988b6b" stroke-width=".8" />
+    <g id="upright-across-floral">
+      <use href="#upright-across" />
+      <use href="#blossom" transform="translate(-1 -13)" />
+    </g>
+    <g id="upright-side">
+      <rect x="-12" y="-8" width="24" height="16" rx="1.6" fill="url(#ivory-top)" stroke="#304d39" stroke-width=".75"/>
+      <rect x="-6.5" y="-7.8" width="18.5" height="15.6" rx="1.4" fill="url(#jade-resin)" />
+      <rect x="-5.1" y="-6.5" width="15.8" height="13" rx="1.2" fill="none" stroke="#bdcea2" stroke-opacity=".43" stroke-width=".65" />
+      <use href="#blossom" transform="translate(2.9 0) scale(.84)" />
+      <path d="M-10 -7h3m-4 14h21" fill="none" stroke="#5c6e4d" stroke-width=".7"/>
     </g>
   </defs>
   <symbol id="river-art" viewBox="0 0 300 100">

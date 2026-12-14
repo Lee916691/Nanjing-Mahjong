@@ -109,6 +109,11 @@ test('approved public racks and drawn tile backs match their seats', async ({ pa
         return Math.min(...distances) / Math.abs(positions[0]! - positions[1]!);
       }),
     ).toBeCloseTo(1.9);
+    const axis = seat === 2 ? 'y' : 'x';
+    const line = await hand
+      .locator('.tile-back')
+      .evaluateAll((tiles, axis) => tiles.map((tile) => tile.getBoundingClientRect()[axis]), axis);
+    expect(Math.max(...line) - Math.min(...line)).toBeLessThan(0.5);
     if (seat === 3) await page.screenshot({ path: info.outputPath('standing-drawn-tiles.png') });
     delete player.hasDrawnTile;
     player.handCount = 13;

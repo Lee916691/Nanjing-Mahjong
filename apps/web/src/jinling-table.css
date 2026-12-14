@@ -453,7 +453,7 @@
 
   .discard-grid {
     --mini-w: min(
-      28px,
+      var(--max-discard-width, 28px),
       calc(
         (var(--river-width) - 2 * var(--river-padding) - (var(--columns) - 1) * var(--river-gap)) /
           var(--columns)
@@ -714,12 +714,6 @@
     width: 230px;
   }
 
-  &:not(.table--duo) .self-open .owned-flowers {
-    /* Give the local flowers their own space below the upper seat's river. */
-    top: 24px;
-    left: 200px;
-  }
-
   .self-open .owned-melds {
     position: absolute;
     left: 64.5%;
@@ -970,11 +964,6 @@
     border-radius: 7px;
     overflow: auto hidden;
     scrollbar-width: thin;
-  }
-
-  /* A second row of own flowers occupies the left end of the lifted status strip. */
-  &:not(.table--duo) .table-board:has(.self-open .flower-tiles > :nth-child(11)) .action-bar {
-    left: 476px;
   }
 
   .action-hint {

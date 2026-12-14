@@ -72,6 +72,7 @@ export function MahjongTile({
         className={className}
         role="img"
         aria-label={tile.label}
+        aria-description={latest ? '最新弃牌' : undefined}
         title={tile.label}
         data-face={tile.label}
         data-feedback-id={feedbackId}
