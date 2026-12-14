@@ -13,6 +13,8 @@ While playing, any disconnected member causes a derived paused state. Seats and 
 
 Game-core owns hand transitions: initial dealing/replacement → Di Hu decisions → discard/draw/reaction stages → ended. The server advances draws and resolved reactions automatically. It never exposes START_GAME, DRAW_TILE or RESOLVE_REACTION_WINDOW as client commands.
 
+四人 V1.0.17：弃牌候选奖罚在无胡裁决时确认；墙空时只允许胡（含特殊胡）或过，无人胡则流局。末张花杠先结算再流局。放弃抢补杠胡与放弃点炮胡同样记过手，至本人合法弃牌解除。
+
 At a hand boundary, completeCurrentHand settles and determines dealer/effective-turn progression exactly once. A non-final result is shown for 15 active seconds, then prepareNextHand and dealing begin. Pauses stop this countdown. Completion of the sixteenth effective dealer turn is decided by Match, not by the host.
 
 Every accepted command is processed synchronously per server process, saved in a SQLite transaction with its receipt, then published. An in-memory room is replaced only after the transaction commits. After process restart all restored seats are offline until their sessions reconnect.

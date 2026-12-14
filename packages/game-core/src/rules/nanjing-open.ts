@@ -1,7 +1,7 @@
 import type { PackageEvaluation, ScoreTransfer, SoftFlowerItem, SoftFlowerKind } from '../state.js';
 import type { ReactionResponseType } from '../actions.js';
 import {
-  evaluateHuStructure,
+  huStructures,
   getWinningTileFaces,
   isValidMeld,
   isValidOrdinaryHandTile,
@@ -54,10 +54,13 @@ export const PATTERN_POINTS: Readonly<Record<HuPattern, number>> = {
   'gang-kai': 20,
 };
 
+function patternPoints(patterns: readonly HuPattern[]): number {
+  return patterns.reduce((sum, p) => sum + PATTERN_POINTS[p], 0);
+}
+
 export function huPayment(evaluation: PackageEvaluation, shares = 1): number {
-  const patterns = evaluation.patterns.reduce((sum, p) => sum + PATTERN_POINTS[p], 0);
-  const share = (10 + patterns + 2 * (evaluation.hardFlowerCount + evaluation.softFlowerCount)) * 2;
-  return roundHuPayment(share, shares);
+  const flowers = evaluation.hardFlowerCount + evaluation.softFlowerCount;
+  return roundHuPayment((10 + patternPoints(evaluation.patterns) + 2 * flowers) * 2, shares);
 }
 
 /** Rule 12.7: one payment per payer and winner, even when one payer owes three shares. */
@@ -380,9 +383,10 @@ function isApplicableThreeMouthDiHu(context: ThreeMouthForcedHuContext): boolean
     !isValidDiHuDeclaration(declaration) ||
     declaration.playerIndex !== context.winnerPlayerIndex ||
     context.dealerIndex === context.winnerPlayerIndex ||
-    !declaration.winningTileFaces.some((face) =>
-      isSameOrdinaryTileFaceValue(face, ordinaryTileFace(context.winningTile)),
-    )
+    (context.playerCount === 2 &&
+      !declaration.winningTileFaces.some((face) =>
+        isSameOrdinaryTileFaceValue(face, ordinaryTileFace(context.winningTile)),
+      ))
   ) {
     return false;
   }
@@ -477,13 +481,16 @@ export function discardClaims(
   const matching = context.responderConcealedTiles.filter((tile) =>
     isSameOrdinaryTileFace(tile, target),
   );
-  const peng = !context.responderDiHuDeclaration && matching.length >= 2;
+  const peng =
+    (context.playerCount === 2 || context.canDrawFromWallTail) &&
+    !context.responderDiHuDeclaration &&
+    matching.length >= 2;
   const mingGang =
     matching.length >= 3 &&
     context.canDrawFromWallTail &&
     (!context.responderDiHuDeclaration || preservesDiHuWaitAfterMingGang(context, target));
   const pureOpportunity =
-    (peng || mingGang) &&
+    (context.playerCount === 4 ? matching.length >= 2 : peng || mingGang) &&
     !context.legacyThreeMouth &&
     context.responderMelds.length === 3 &&
     matching.length <= 3 &&
@@ -503,7 +510,7 @@ export function evaluateThreePureDiscard(context: HuEvaluationContext): HuEvalua
   if (context.melds.every((m) => m.type !== 'peng')) patterns.push('men-qing');
   patterns.push('global-single-wait', 'pure-one-suit');
   if (!context.flowers.length) patterns.push('no-flower');
-  if (isApplicableDiHuDeclaration(context)) patterns.push('di-hu');
+  if (isApplicableDiHuDeclaration(context, context.playerCount === 4)) patterns.push('di-hu');
   const softFlowerItems = softFlowerBreakdown(context, structure, patterns, false);
   const evaluation = {
     structure,
@@ -570,11 +577,12 @@ function evaluateNanjingOpenHu(context: HuEvaluationContext): HuEvaluation | nul
   if (context.diHuDeclaration !== undefined && !isValidDiHuDeclaration(context.diHuDeclaration)) {
     return null;
   }
-  const structure = evaluateHuStructure({
+  const structures = huStructures({
     concealedTiles: context.concealedTiles,
     winningTile: context.winningTile,
     melds: context.melds,
   });
+  const structure = structures.next().value;
   if (!structure) return null;
 
   if (context.source === 'self-draw' && context.drawSource === 'initial-dealer') {
@@ -585,6 +593,44 @@ function evaluateNanjingOpenHu(context: HuEvaluationContext): HuEvaluation | nul
   const diHu = isApplicableDiHuDeclaration(context);
   if (context.diHuDeclaration !== undefined && !diHu) return null;
 
+  const uniqueWait = isUniqueStructuralWait(context);
+  // Compare only legal pattern points. Keep the first tied split for display, but
+  // a wait flower must be supported by every split at the winning score.
+  let bestStructure = structure;
+  let patterns = legalPatterns(context, structure, diHu, uniqueWait);
+  const ties: HuStructure[] = [];
+  if (context.playerCount !== 2) {
+    let highest = patterns ? patternPoints(patterns) : -1;
+    for (const option of structures) {
+      const candidate = legalPatterns(context, option, diHu, uniqueWait);
+      if (!candidate) continue;
+      const points = patternPoints(candidate);
+      if (points > highest) {
+        highest = points;
+        bestStructure = option;
+        patterns = candidate;
+        ties.length = 0;
+      } else if (points === highest) ties.push(option);
+    }
+  }
+  if (!patterns) return null;
+  const allowWaitFlower = uniqueWait && ties.every((option) => softWaitKind(option, context));
+  const softFlowerItems = softFlowerBreakdown(context, bestStructure, patterns, allowWaitFlower);
+  return {
+    structure: bestStructure,
+    patterns,
+    hardFlowerCount: context.flowers.length,
+    softFlowerCount: softFlowerItems.reduce((total, item) => total + item.count, 0),
+    softFlowerItems,
+  };
+}
+
+function legalPatterns(
+  context: HuEvaluationContext,
+  structure: HuStructure,
+  diHu: boolean,
+  uniqueWait: boolean,
+): HuPattern[] | null {
   const patterns: HuPattern[] = [];
   const menQing = context.melds.every((meld) => meld.type !== 'peng');
   const allPungs =
@@ -605,7 +651,6 @@ function evaluateNanjingOpenHu(context: HuEvaluationContext): HuEvaluation | nul
   const hasWinds = allTiles.some((tile) => tile.category === 'wind');
   const pureOneSuit = numberSuits.size === 1 && !hasWinds;
   const mixedOneSuit = numberSuits.size === 1 && hasWinds;
-  const uniqueWait = isUniqueStructuralWait(context);
   const pressureAbsolute =
     uniqueWait &&
     context.allMelds.some(
@@ -649,21 +694,14 @@ function evaluateNanjingOpenHu(context: HuEvaluationContext): HuEvaluation | nul
     structure.type === 'dragon-seven-pairs';
   if (!qualifiesWithoutHardFlowers && context.flowers.length < 4) return null;
 
-  const softFlowerItems = softFlowerBreakdown(context, structure, patterns, uniqueWait);
-  return {
-    structure,
-    patterns,
-    hardFlowerCount: context.flowers.length,
-    softFlowerCount: softFlowerItems.reduce((total, item) => total + item.count, 0),
-    softFlowerItems,
-  };
+  return patterns;
 }
 
 function softFlowerBreakdown(
   context: HuEvaluationContext,
   structure: HuStructure,
   patterns: readonly HuPattern[],
-  uniqueWait: boolean,
+  allowWaitFlower: boolean,
 ): SoftFlowerItem[] {
   const items: SoftFlowerItem[] = [];
   const add = (kind: SoftFlowerKind, count: number) => {
@@ -698,7 +736,7 @@ function softFlowerBreakdown(
         : 0),
   );
   if (
-    uniqueWait &&
+    allowWaitFlower &&
     !patterns.some((p) =>
       [
         'all-pungs',
@@ -746,7 +784,7 @@ function isUniqueStructuralWait(context: HuEvaluationContext): boolean {
   );
 }
 
-function isApplicableDiHuDeclaration(context: HuEvaluationContext): boolean {
+function isApplicableDiHuDeclaration(context: HuEvaluationContext, special = false): boolean {
   const declaration = context.diHuDeclaration;
   return (
     isValidDiHuDeclaration(declaration) &&
@@ -754,9 +792,10 @@ function isApplicableDiHuDeclaration(context: HuEvaluationContext): boolean {
     declaration.playerIndex === context.winnerPlayerIndex &&
     Number.isInteger(context.dealerIndex) &&
     context.dealerIndex !== context.winnerPlayerIndex &&
-    declaration.winningTileFaces.some((face) =>
-      isSameOrdinaryTileFaceValue(face, ordinaryTileFace(context.winningTile)),
-    )
+    (special ||
+      declaration.winningTileFaces.some((face) =>
+        isSameOrdinaryTileFaceValue(face, ordinaryTileFace(context.winningTile)),
+      ))
   );
 }
 

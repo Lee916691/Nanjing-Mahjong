@@ -167,9 +167,9 @@ function waitValue(
         );
       if (mouth.status === 'active' && p.includes('all-pungs'))
         return forced(isSelf || payer === mouth.payerPlayerIndex);
-      if (!isSelf && pure && (pure === 'wind' || p.includes('pure-one-suit')))
-        return pure === 'wind' || p.includes('all-pungs')
-          ? forced(true, pure === 'wind')
+      if (!isSelf && pure && p.includes('pure-one-suit'))
+        return p.includes('all-pungs')
+          ? forced(true)
           : packagePoints(o, p, evaluation.hardFlowerCount, evaluation.softFlowerCount);
       if (
         !isSelf &&

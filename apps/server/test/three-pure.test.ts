@@ -64,7 +64,7 @@ describe('authoritative three-pure reactions', () => {
     delete archived.match.currentHand.legacyThreeMouth;
     const restored = restoreRoomRules(structuredClone(archived));
     advance(restored);
-    expect(restored.rules).toBe('V1.0.16');
+    expect(restored.rules).toBe('V1.0.17');
     expect(restored.scores).toEqual(archived.scores);
     expect(restored.match).toEqual(archived.match);
   });
@@ -84,7 +84,7 @@ describe('authoritative three-pure reactions', () => {
         (a: { playerIndex: number }) => a.playerIndex === 1,
       ).responseTypes = ['pass', 'peng', 'ming-gang'];
       const restored = restoreRoomRules(raw);
-      expect(restored.rules).toBe('V1.0.16');
+      expect(restored.rules).toBe('V1.0.17');
       expect(restored.reactions).toEqual({ '3': 'pass' });
       expect(choices(restored, 1, 'secret').map((c) => c.view.kind)).toEqual(['pass', 'hu']);
       restored.reactions['1'] = 'hu';

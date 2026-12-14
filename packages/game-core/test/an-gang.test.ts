@@ -363,7 +363,7 @@ describe('AnGang execution', () => {
     });
   });
 
-  it('keeps an earlier tail flower-kong when a later terminal flower event is suppressed', () => {
+  it('keeps an earlier tail flower-kong and pays the terminal flower kong', () => {
     const state = createAnGangState({
       flowers: [
         flower('flower-red-center-1'),
@@ -381,11 +381,12 @@ describe('AnGang execution', () => {
     expect(result.pendingScoringEvents.map((event) => event.type)).toEqual([
       'an-gang-created',
       'flower-kong-created',
+      'flower-kong-created',
     ]);
     expect(result.pendingScoringEvents[1]).toMatchObject({ kind: 'red-center' });
   });
 
-  it('keeps the AnGang but suppresses a flower-kong created by the final terminal flower', () => {
+  it('keeps the AnGang and pays a flower-kong created by the final terminal flower', () => {
     const state = createAnGangState({
       flowers: [
         flower('flower-red-center-1'),
@@ -401,7 +402,10 @@ describe('AnGang execution', () => {
     expect(result.phase).toBe('ended');
     expect(result.turnStage).toBe('hand-ended');
     expect(result.pendingAction.type).toBe('none');
-    expect(result.pendingScoringEvents.map((event) => event.type)).toEqual(['an-gang-created']);
+    expect(result.pendingScoringEvents.map((event) => event.type)).toEqual([
+      'an-gang-created',
+      'flower-kong-created',
+    ]);
   });
 
   it('keeps waiting for discard when the tail ordinary tile is the last wall tile', () => {
@@ -800,7 +804,7 @@ describe('AnGang settlement', () => {
     expect(settlePendingScoringEvents(match).cumulativeScores).toEqual([990, 980, 1037, 993]);
   });
 
-  it('settles AnGang and earlier tail flower-kongs even when a later terminal flower ends the hand', () => {
+  it('settles AnGang and both tail flower-kongs even when a later terminal flower ends the hand', () => {
     const hand = createAnGangState({
       flowers: [
         flower('flower-red-center-1'),
@@ -822,7 +826,7 @@ describe('AnGang settlement', () => {
 
     expect(result.currentHand.phase).toBe('ended');
     expect(result.currentHand.pendingScoringEvents).toEqual([]);
-    expect(result.cumulativeScores).toEqual([1090, 970, 970, 970]);
+    expect(result.cumulativeScores).toEqual([1150, 950, 950, 950]);
     expect(result.cumulativeScores.reduce((total, score) => total + score, 0)).toBe(4000);
   });
 

@@ -577,25 +577,7 @@ export function declareBuGangReducer(state: GameState, action: DeclareBuGangActi
     ...stateForAvailability,
     reactionWindow: {
       ...windowShell,
-      availableReactions: responderOrder.map(({ playerIndex, seat }) => {
-        const responder = state.players[playerIndex];
-        if (!responder) throw new Error(`Invalid reaction responder index ${playerIndex}`);
-        return getRuleSet(state.ruleSetId).getAvailableReactions({
-          source: 'bu-gang',
-          playerCount: state.players.length,
-          responderPlayerIndex: playerIndex,
-          responderSeat: seat,
-          responderConcealedTiles: responder.hand,
-          responderMelds: responder.melds,
-          responderFlowers: responder.flowers,
-          responderPassHu: responder.passHu,
-          allMelds: state.players.flatMap((player) => player.melds),
-          dealerIndex: state.dealerIndex,
-          responderDiHuDeclaration: diHuDeclarationFor(state, playerIndex) ?? undefined,
-          declarerPlayerIndex: action.playerIndex,
-          targetTile: candidate.tile,
-        });
-      }),
+      availableReactions: reactionOffers(state, windowShell),
     },
   };
 }
@@ -787,20 +769,15 @@ export function discardReducer(state: GameState, action: DiscardAction): GameSta
     fromPlayerIndex: state.currentPlayerIndex,
     fromSeat: copiedPlayer.seat,
   };
-  const reactionWindow: ReactionWindow = {
+  const availableReactions = reactionOffers(state, reactionWindowShell);
+  const defer =
+    players.length === 4 &&
+    specialDiscardUpdate.events.length > 0 &&
+    availableReactions.some((a) => a.responseTypes.some((type) => type !== 'pass'));
+  const reactionWindow: DiscardReactionWindow = {
     ...reactionWindowShell,
-    availableReactions: reactionWindowShell.responderOrder.map(({ playerIndex }) => {
-      const responder = players[playerIndex];
-      if (!responder) throw new Error(`Invalid reaction responder index ${playerIndex}`);
-      return withActiveThreeMouthSpecialDiscardHu(
-        getRuleSet(state.ruleSetId).getAvailableReactions(
-          discardContext(state, state.currentPlayerIndex, discardedTile, playerIndex),
-        ),
-        threeMouthState[playerIndex],
-        responder,
-        discardedTile,
-      );
-    }),
+    availableReactions,
+    ...(defer ? { deferredDiscardPackage: { ...state.gangPackage } } : {}),
   };
 
   return {
@@ -815,9 +792,12 @@ export function discardReducer(state: GameState, action: DiscardAction): GameSta
     pendingAction,
     lastDiscard,
     reactionWindow,
-    pendingScoringEvents: [...(state.pendingScoringEvents ?? []), ...specialDiscardUpdate.events],
-    handProgressFacts: specialDiscardUpdate.handProgressFacts,
-    specialDiscardTracking: specialDiscardUpdate.tracking,
+    pendingScoringEvents: [
+      ...(state.pendingScoringEvents ?? []),
+      ...(defer ? [] : specialDiscardUpdate.events),
+    ],
+    handProgressFacts: defer ? state.handProgressFacts : specialDiscardUpdate.handProgressFacts,
+    specialDiscardTracking: defer ? state.specialDiscardTracking : specialDiscardUpdate.tracking,
     gangPackage:
       state.gangPackage.status === 'active' &&
       state.gangPackage.beneficiaryPlayerIndex === state.currentPlayerIndex
@@ -880,7 +860,8 @@ export function submitReactionReducer(
     ((responseType === 'peng' || responseType === 'ming-gang') &&
       (threeMouthState[playerIndex]?.status === 'active' ||
         getThreePureDiscardResponses(state, playerIndex))) ||
-    (responseType === 'ming-gang' && state.wall.length === 0)
+    ((responseType === 'ming-gang' || (state.players.length === 4 && responseType === 'peng')) &&
+      state.wall.length === 0)
   ) {
     return state;
   }
@@ -891,7 +872,7 @@ export function submitReactionReducer(
     type: responseType,
   };
   const players =
-    state.reactionWindow.source === 'discard' &&
+    (state.players.length === 4 || state.reactionWindow.source === 'discard') &&
     responseType !== 'hu' &&
     availability.responseTypes.includes('hu')
       ? state.players.map((player, index) =>
@@ -965,7 +946,11 @@ export function resolveReactionWindowReducer(state: GameState): GameState {
   const nonPassResponses = window.responses.filter(
     (response) =>
       response.type !== 'pass' &&
-      !(window.source === 'discard' && response.type === 'ming-gang' && state.wall.length === 0),
+      !(
+        window.source === 'discard' &&
+        state.wall.length === 0 &&
+        (response.type === 'ming-gang' || (state.players.length === 4 && response.type === 'peng'))
+      ),
   );
   const huResponses = nonPassResponses.filter((response) => response.type === 'hu');
 
@@ -992,6 +977,49 @@ export function resolveReactionWindowReducer(state: GameState): GameState {
     return nonPassResponses.length === 0 ? finalizeBuGang(state, window) : state;
   }
 
+  if (window.deferredDiscardPackage !== undefined) {
+    // Rebuild only from authoritative discard history and the original package, never saved amounts.
+    const { discardedTile, fromPlayerIndex, deferredDiscardPackage } = window;
+    if (
+      state.players.length !== 4 ||
+      !isOrdinaryHandTile(discardedTile) ||
+      state.lastDiscard?.tileId !== discardedTile.id ||
+      state.lastDiscard.fromPlayerIndex !== fromPlayerIndex ||
+      state.players[fromPlayerIndex]?.discardPile.at(-1)?.tile.id !== discardedTile.id ||
+      !isValidSpecialDiscardTracking(state.specialDiscardTracking, 4)
+    )
+      return state;
+    const snapshot = { ...state, gangPackage: deferredDiscardPackage };
+    if (
+      !validGangPackageState(snapshot) ||
+      (deferredDiscardPackage.status === 'active' &&
+        deferredDiscardPackage.beneficiaryPlayerIndex !== fromPlayerIndex)
+    )
+      return state;
+    const update = updateSpecialDiscardRules(
+      snapshot,
+      state.players,
+      fromPlayerIndex,
+      discardedTile,
+    );
+    if (!update?.events.length) return state;
+    const confirmed = {
+      ...state,
+      specialDiscardTracking: update.tracking,
+      handProgressFacts: update.handProgressFacts,
+      pendingScoringEvents: [...state.pendingScoringEvents, ...update.events],
+    };
+    const resolved = resolveUnwonDiscard(confirmed, window, nonPassResponses);
+    return resolved === confirmed ? state : resolved;
+  }
+  return resolveUnwonDiscard(state, window, nonPassResponses);
+}
+
+function resolveUnwonDiscard(
+  state: GameState,
+  window: DiscardReactionWindow,
+  nonPassResponses: readonly ReactionResponse[],
+): GameState {
   if (nonPassResponses.length === 1 && nonPassResponses[0]?.type === 'peng') {
     return resolvePeng(state, window, nonPassResponses[0]);
   }
@@ -1187,7 +1215,7 @@ function resolveMingGang(
     phase: state.phase,
     turnStage: 'waiting-for-discard',
     pendingAction: createPendingAction(players, playerIndex, 'discard'),
-    reactionWindow: { ...window, status: 'closed' },
+    reactionWindow: closedWindow(window),
     pendingScoringEvents,
     selfDrawProvenance: selfDrawProvenanceFromResolution(
       playerIndex,
@@ -1318,7 +1346,7 @@ function resolvePeng(
     currentPlayerIndex: pengPlayerIndex,
     turnStage: 'waiting-for-discard',
     pendingAction: createPendingAction(players, pengPlayerIndex, 'discard'),
-    reactionWindow: { ...window, status: 'closed' },
+    reactionWindow: closedWindow(window),
     nextMeldSequence: state.nextMeldSequence + 1,
     selfDrawProvenance: undefined,
     specialDiscardTracking: trackingAfterSeatClaim(state, pengPlayerIndex),
@@ -1340,7 +1368,7 @@ function closeDiscardReactionWithoutClaim(
     currentPlayerIndex: nextDrawPlayerIndex,
     turnStage: 'waiting-for-draw',
     pendingAction: createPendingAction(state.players, nextDrawPlayerIndex, 'draw'),
-    reactionWindow: { ...window, status: 'closed' },
+    reactionWindow: closedWindow(window),
     selfDrawProvenance: undefined,
   };
   return state.wall.length === 0 ? markHandEnded(nextState) : nextState;
@@ -1564,7 +1592,7 @@ function resolveHu(
     phase: 'ended',
     turnStage: 'hand-ended',
     pendingAction: createNoPendingAction(),
-    reactionWindow: { ...window, status: 'closed' },
+    reactionWindow: closedWindow(window),
     pendingScoringEvents,
     selfDrawProvenance: undefined,
     gangPackage:
@@ -1702,7 +1730,7 @@ function finalizeBuGang(state: GameState, window: BuGangReactionWindow): GameSta
     currentPlayerIndex: window.intent.declarerPlayerIndex,
     turnStage: 'waiting-for-discard',
     pendingAction: createPendingAction(players, window.intent.declarerPlayerIndex, 'discard'),
-    reactionWindow: { ...window, status: 'closed' },
+    reactionWindow: closedWindow(window),
     gangPackage,
     pendingScoringEvents,
     selfDrawProvenance: selfDrawProvenanceFromResolution(
@@ -1732,7 +1760,7 @@ function cancelStaleBuGangIntent(state: GameState, window: BuGangReactionWindow)
     currentPlayerIndex: declarerPlayerIndex,
     turnStage: 'waiting-for-discard',
     pendingAction: createPendingAction(state.players, declarerPlayerIndex, 'discard'),
-    reactionWindow: { ...window, status: 'closed' },
+    reactionWindow: closedWindow(window),
   };
 }
 
@@ -2078,7 +2106,8 @@ function appendRuntimeFlowerKongEvents(
   const nextEvents = [...events];
   const playerCount = getRuleSet(ruleSetId).playerCount;
   const flowers = [...previousFlowers];
-  const eventFlowerCount = newlyRevealedFlowers.length - (suppressFinalFlower ? 1 : 0);
+  const eventFlowerCount =
+    newlyRevealedFlowers.length - (playerCount === 2 && suppressFinalFlower ? 1 : 0);
 
   for (const [index, flower] of newlyRevealedFlowers.entries()) {
     const previousKinds = new Set(findFlowerKongKinds(flowers));
@@ -2378,6 +2407,42 @@ function validThreeMouthState(state: unknown): ThreeMouthState | null {
     result.push(playerState as ThreeMouthPlayerState);
   }
   return result;
+}
+
+/** One authority for fresh windows and offers restored across a rules upgrade. */
+export function reactionOffers(state: GameState, window: ReactionWindow): ReactionAvailability[] {
+  const rules = getRuleSet(state.ruleSetId);
+  return window.responderOrder.map(({ playerIndex, seat }) => {
+    const responder = state.players[playerIndex];
+    if (!responder) throw new Error(`Invalid reaction responder index ${playerIndex}`);
+    if (window.source === 'discard') {
+      const tile = window.discardedTile;
+      if (!isOrdinaryHandTile(tile)) throw new Error('Invalid discard');
+      return withActiveThreeMouthSpecialDiscardHu(
+        rules.getAvailableReactions(
+          discardContext(state, window.fromPlayerIndex, tile, playerIndex),
+        ),
+        state.threeMouthState[playerIndex],
+        responder,
+        tile,
+      );
+    }
+    return rules.getAvailableReactions({
+      source: 'bu-gang',
+      playerCount: state.players.length,
+      responderPlayerIndex: playerIndex,
+      responderSeat: seat,
+      responderConcealedTiles: responder.hand,
+      responderMelds: responder.melds,
+      responderFlowers: responder.flowers,
+      responderPassHu: responder.passHu,
+      allMelds: state.players.flatMap((p) => p.melds),
+      dealerIndex: state.dealerIndex,
+      responderDiHuDeclaration: diHuDeclarationFor(state, playerIndex) ?? undefined,
+      declarerPlayerIndex: window.intent.declarerPlayerIndex,
+      targetTile: window.intent.tile,
+    });
+  });
 }
 
 function discardContext(
@@ -3150,6 +3215,15 @@ function createResponderOrder(
       seat: player.seat,
     };
   });
+}
+
+function closedWindow(window: ReactionWindow): ReactionWindow {
+  if (window.source === 'discard') {
+    const rest = { ...window };
+    delete rest.deferredDiscardPackage;
+    return { ...rest, status: 'closed' };
+  }
+  return { ...window, status: 'closed' };
 }
 
 function copyReactionWindow(reactionWindow: ReactionWindow): ReactionWindow {

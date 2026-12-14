@@ -1147,6 +1147,8 @@ for (const duo of [false, true]) {
           await expect(dialog.getByRole('heading', { name: '四人敞开头计分' })).toBeVisible();
           await expect(dialog).toContainText('其余三家各付一份');
           await expect(dialog).toContainText('补杠者向每位胡家付三份');
+          await expect(dialog).toContainText('只比较牌型分');
+          await expect(dialog).toContainText('该张被胡时，以上奖罚均不成立');
         }
         await surface.screenshot({ path: info.outputPath(`rules-${mode}-${device}.png`) });
         const catalog = dialog.getByText('牌面速查', { exact: true });

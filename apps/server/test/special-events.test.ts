@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as core from '@nanjing-mahjong/game-core';
 import type { GameAction, ThreeMouthPlayerState } from '@nanjing-mahjong/game-core';
 import { advance, apply, restoreRoomRules, start, view } from '../src/table.js';
-import { eventRoom, eventTile, ordinary, setEventHand } from './event-fixture.js';
+import { eventRoom, eventTile, ordinary, setEventHand, specialRuleRoom } from './event-fixture.js';
 
 const confirmed = (room: ReturnType<typeof eventRoom>) =>
   room.tableEvents.filter((event) => event.type === 'special-rule-confirmed');
@@ -36,6 +36,64 @@ function mouthRoom(mouth: ThreeMouthPlayerState, options?: Parameters<typeof eve
 }
 
 describe('special rule confirmation events', () => {
+  it.each(['hu', 'pass'] as const)(
+    'publishes no provisional winds before %s, including across reconnect',
+    (response) => {
+      const room = specialRuleRoom('four-winds-gathered');
+      setEventHand(
+        room,
+        1,
+        [
+          'wan-1-1',
+          'wan-2-1',
+          'wan-3-1',
+          'tiao-1-1',
+          'tiao-2-1',
+          'tiao-3-1',
+          'tong-1-1',
+          'tong-2-1',
+          'tong-3-1',
+          'wan-4-1',
+          'wan-5-1',
+          'wan-6-1',
+          'wind-north-2',
+        ].map(ordinary),
+      );
+      apply(room, { type: 'DISCARD_TILE', tileId: 'wind-north-1' });
+      advance(room);
+      expect(confirmed(room)).toEqual([]);
+      expect(room.scores).toEqual([]);
+      expect(
+        JSON.stringify(view(room, 'p0', new Set(['p0', 'p1', 'p2', 'p3']), 'secret')),
+      ).not.toContain('deferredDiscardPackage');
+      const restored = restoreRoomRules(JSON.parse(JSON.stringify(room)));
+      restored.reactions[1] = response;
+      advance(restored);
+      advance(restored);
+      expect(confirmed(restored).filter((e) => e.rule === 'four-winds-gathered')).toHaveLength(
+        response === 'hu' ? 0 : 1,
+      );
+      expect(
+        restored.scores.filter((e: { reason: string }) => e.reason === 'four-winds-gathered'),
+      ).toHaveLength(response === 'hu' ? 0 : 1);
+    },
+  );
+  it('removes a saved terminal peng after a V1.0.16 upgrade', () => {
+    const room = eventRoom();
+    setEventHand(room, 0, [ordinary('wan-1-1')]);
+    setEventHand(room, 1, ['wan-1-2', 'wan-1-3'].map(ordinary));
+    apply(room, { type: 'DISCARD_TILE', tileId: 'wan-1-1' });
+    room.rules = 'V1.0.16';
+    room.match!.currentHand.wall = [];
+    room.reactions[1] = 'peng';
+    const restored = restoreRoomRules(room);
+    expect(
+      restored.match!.currentHand.reactionWindow?.availableReactions[0]?.responseTypes,
+    ).toEqual(['pass']);
+    expect(restored.reactions[1]).not.toBe('peng');
+    advance(restored);
+    expect(restored.match!.currentHand.result?.type).toBe('draw');
+  });
   it('does not turn an ordinary flower replacement into a flower-kong confirmation', () => {
     const room = eventRoom({
       turnStage: 'waiting-for-draw',
@@ -111,10 +169,8 @@ describe('special rule confirmation events', () => {
         : player,
     );
     apply(room, { type: 'DRAW_TILE' });
-    expect(confirmed(room)).toEqual(
-      last ? [] : [expect.objectContaining({ rule: 'flower-kong', seat: 0 })],
-    );
-    if (!last) expect(confirmed(room)[0]!.sequence).toBeLessThan(room.tableEvents.at(-1)!.sequence);
+    expect(confirmed(room)).toEqual([expect.objectContaining({ rule: 'flower-kong', seat: 0 })]);
+    expect(confirmed(room)[0]!.sequence).toBeLessThan(room.tableEvents.at(-1)!.sequence);
     const restored = restoreRoomRules(JSON.parse(JSON.stringify(room)));
     expect(restored.tableEvents).toEqual(room.tableEvents);
     expect(view(restored, 'p0', new Set(['p0', 'p1', 'p2', 'p3']), 'secret').tableEvents).toEqual(

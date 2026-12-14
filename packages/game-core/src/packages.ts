@@ -94,7 +94,8 @@ export function packageNaturalWins(before: GameState, after: GameState): GameSta
     } else if (
       event.source === 'discard' &&
       pure &&
-      (event.evaluation.patterns.includes('pure-one-suit') || pure === 'wind')
+      (event.evaluation.patterns.includes('pure-one-suit') ||
+        (before.players.length === 2 && pure === 'wind'))
     ) {
       payer = event.payerPlayerIndex;
       packageKind = 'three-pure';

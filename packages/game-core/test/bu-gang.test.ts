@@ -714,7 +714,7 @@ describe('BuGang all-pass finalize', () => {
     );
   });
 
-  it('keeps the BuGang and earlier events but ends with draw result when terminal flowers exhaust the wall', () => {
+  it('keeps the BuGang and the last flower kong but ends with draw result when terminal flowers exhaust the wall', () => {
     const state = createBuGangState([
       anyTile('flower-red-center-1'),
       anyTile('flower-red-center-2'),
@@ -728,15 +728,31 @@ describe('BuGang all-pass finalize', () => {
     expect(resolved.players[0]?.buGangDrawProvenance).toEqual([]);
     expect(resolved.phase).toBe('ended');
     expect(resolved.result).toEqual({ type: 'draw', reason: 'wall-exhausted' });
-    expect(resolved.pendingScoringEvents.map((event) => event.type)).toEqual(['bu-gang-created']);
+    expect(resolved.pendingScoringEvents.map((event) => event.type)).toEqual([
+      'bu-gang-created',
+      'flower-kong-created',
+    ]);
     expect(resolved.handProgressFacts).toMatchObject({
       successfulMingOrBuGangCount: 1,
-      flowerKongCount: 0,
+      flowerKongCount: 1,
     });
   });
 });
 
 describe('Rob-BuGang Hu', () => {
+  it('records pass-Hu when declining a real rob-kong offer, not for an automatic pass', () => {
+    const opened = applyAction(createBuGangStateThroughPublicActions(), {
+      type: 'DECLARE_BU_GANG',
+      playerIndex: 1,
+      meldId: 'meld-1',
+    });
+    const resolved = respondAndResolve(opened);
+    expect(
+      opened.reactionWindow?.availableReactions.some((a) => a.responseTypes.includes('hu')),
+    ).toBe(true);
+    for (const offer of opened.reactionWindow!.availableReactions)
+      expect(resolved.players[offer.playerIndex]!.passHu).toBe(offer.responseTypes.includes('hu'));
+  });
   it('does not call the BuGang scoring hook when a real rob-BuGang Hu succeeds', () => {
     const hook = vi.spyOn(NANJING_OPEN_RULE_SET, 'getBuGangScoreTransfers');
     const declared = applyAction(createBuGangStateThroughPublicActions(), {

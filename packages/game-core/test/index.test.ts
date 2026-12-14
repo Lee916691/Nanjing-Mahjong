@@ -283,7 +283,7 @@ describe('MingGang reaction execution', () => {
     });
   });
 
-  it('keeps a successful gang when the only tail tile is a flower, but suppresses its final flower-kong event', () => {
+  it('keeps a successful gang when the only tail tile is a flower, and pays its final flower-kong event', () => {
     const deck = createNanjingMahjongDeck();
     const awaiting = createAwaitingMingGangResolutionState({
       wall: [flowerTileById(deck, 'flower-red-center-4')],
@@ -311,8 +311,13 @@ describe('MingGang reaction execution', () => {
         transfers: [transfer(0, 1)],
         status: 'pending',
       },
+      expect.objectContaining({
+        type: 'flower-kong-created',
+        kind: 'red-center',
+        transfers: [transfer(0, 1), transfer(0, 1), transfer(0, 1)],
+      }),
     ]);
-    expect(result.handProgressFacts.flowerKongCount).toBe(0);
+    expect(result.handProgressFacts.flowerKongCount).toBe(1);
     expect(result.nextMeldSequence).toBe(2);
     expect(result.lastDiscard).toBeUndefined();
     expect(result.reactionWindow?.status).toBe('closed');
@@ -661,7 +666,7 @@ describe('MingGang reaction execution', () => {
     ]);
   });
 
-  it('suppresses a flower kong formed by the final flower of an exhausted normal draw chain', () => {
+  it('pays a flower kong formed by the final flower of an exhausted normal draw chain', () => {
     const deck = createNanjingMahjongDeck();
     const history = {
       type: 'flower-kong-created' as const,
@@ -694,13 +699,16 @@ describe('MingGang reaction execution', () => {
       'season-spring-1',
       'flower-red-center-4',
     ]);
-    expect(result.pendingScoringEvents).toEqual([history]);
+    expect(result.pendingScoringEvents).toEqual([
+      history,
+      expect.objectContaining({ type: 'flower-kong-created', kind: 'red-center' }),
+    ]);
     expect(playerAt(result, 0).melds).toEqual(playerAt(state, 0).melds);
     expect(playerAt(result, 0).discardPile).toEqual(playerAt(state, 0).discardPile);
     expect('cumulativeScores' in result).toBe(false);
   });
 
-  it('keeps an earlier runtime flower kong while suppressing the final exhausted flower', () => {
+  it('keeps an earlier runtime flower kong and pays the terminal flower kong', () => {
     const deck = createNanjingMahjongDeck();
     const history = {
       type: 'ming-gang-created' as const,
@@ -746,6 +754,10 @@ describe('MingGang reaction execution', () => {
         kind: 'red-center',
         createdDuring: 'runtime-flower-replacement',
         status: 'pending',
+      }),
+      expect.objectContaining({
+        type: 'flower-kong-created',
+        kind: 'plum-orchid-bamboo-chrysanthemum',
       }),
     ]);
   });
@@ -927,7 +939,7 @@ function createAwaitingPengResolutionState(
     ),
   };
   let state: GameState = {
-    ...createPlayingGameWithWall([]),
+    ...createPlayingGameWithWall([ordinaryTileById(deck, 'tong-9-4')]),
     players,
     nextMeldSequence: options.nextMeldSequence ?? 1,
     turnStage: 'waiting-for-discard',
@@ -2932,7 +2944,7 @@ describe('Nanjing Mahjong game state and turn advancement', () => {
       hand: [ordinaryTileById(deck, 'wan-3-2'), ordinaryTileById(deck, 'wan-3-3')],
     };
     const base: GameState = {
-      ...createPlayingGameWithWall([]),
+      ...createPlayingGameWithWall([ordinaryTileById(deck, 'tong-9-4')]),
       players,
       turnStage: 'waiting-for-discard',
       pendingAction: { playerIndex: 0, seat: 'east', type: 'discard' },

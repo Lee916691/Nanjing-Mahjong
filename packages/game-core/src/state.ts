@@ -159,6 +159,8 @@ export interface ReactionWindowBase {
 }
 
 export interface DiscardReactionWindow extends ReactionWindowBase {
+  /** Present only for unconfirmed discard awards/penalties. Never exposed to a client. */
+  readonly deferredDiscardPackage?: GangPackageState;
   readonly source: 'discard';
   readonly discardedTile: Tile;
   readonly fromPlayerIndex: number;

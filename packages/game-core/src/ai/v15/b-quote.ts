@@ -124,9 +124,8 @@ export function quote(o: AiObservation, index: number) {
         forcedPackageTransfers({ ...evaluation, patterns }, winner, mouth.payerPlayerIndex),
       );
     }
-    if (!self && pure && (pure === 'wind' || p.includes('pure-one-suit'))) {
-      const patterns =
-        pure === 'wind' || p.includes('all-pungs') ? forcedPatterns(p, true, pure === 'wind') : p;
+    if (!self && pure && p.includes('pure-one-suit')) {
+      const patterns = p.includes('all-pungs') ? forcedPatterns(p, true, false) : p;
       return receipt(
         'pure-natural',
         forcedPackageTransfers({ ...evaluation, patterns }, winner, source),

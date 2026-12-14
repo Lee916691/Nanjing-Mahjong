@@ -24,7 +24,7 @@ import {
   isValidHandResult,
   isValidPendingHuScoringEvent,
   threePure,
-  getThreePureDiscardResponses,
+  reactionOffers,
 } from '@nanjing-mahjong/game-core';
 import type {
   RoomBotPengPlan,
@@ -67,7 +67,8 @@ export const isHuman = (member: Member | null): member is HumanMember =>
 
 export const HAND_REVIEW_MS = 15_000;
 export const ROOM_IDLE_MS = 30 * 60 * 1000;
-const currentRules = 'V1.0.16';
+const currentRules = 'V1.0.17';
+const rulesFor = (id: RuleSetId) => (id === 'nanjing-open-duo' ? 'V1.0.16' : currentRules);
 export interface SavedRoom {
   format: 1 | 2;
   ruleSetId?: RuleSetId;
@@ -84,6 +85,7 @@ export interface SavedRoom {
     | 'V1.0.12'
     | 'V1.0.13'
     | 'V1.0.15'
+    | 'V1.0.16'
     | typeof currentRules;
   id: string;
   host: number;
@@ -108,7 +110,7 @@ export const newRoom = (
 ): SavedRoom => ({
   format: 2,
   ruleSetId,
-  rules: currentRules,
+  rules: rulesFor(ruleSetId),
   id: randomBytes(9).toString('base64url'),
   host: 0,
   members: [
@@ -250,7 +252,8 @@ function validateRoomMode(room: SavedRoom, id: RuleSetId): void {
     (room.practiceTurnAt !== undefined && !isPositiveSafeInteger(room.practiceTurnAt)) ||
     (room.format !== 1 && room.format !== 2) ||
     (room.format === 1 && id !== 'nanjing-open') ||
-    (room.rules !== currentRules &&
+    (room.rules !== rulesFor(id) &&
+      room.rules !== 'V1.0.16' &&
       room.rules !== 'V1.0.15' &&
       (id === 'nanjing-open-duo'
         ? room.rules !== 'V1.0.12' && room.rules !== 'V1.0.13'
@@ -786,31 +789,26 @@ export function restoreRoomRules<T extends SavedRoom>(room: T): T {
   }
   restoreTableEvents(room as unknown as Record<string, unknown>, getRuleSet(ruleSetId).playerCount);
   room.ruleSetId = ruleSetId;
-  if (room.rules !== 'V1.0.8' && room.rules !== currentRules) {
-    const upgradeThreePure = room.rules !== 'V1.0.15';
-    room.rules = currentRules;
+  if (room.rules !== 'V1.0.8' && room.rules !== rulesFor(ruleSetId)) {
+    const refresh = ruleSetId === 'nanjing-open' || room.rules !== 'V1.0.15';
+    room.rules = rulesFor(ruleSetId);
     const hand = room.match?.currentHand;
     const window = hand?.reactionWindow;
-    // The table collects simultaneous responses before submitting them to the reducer.
-    // Only retire obsolete claims; a previously submitted hu or pass is still binding.
-    if (
-      upgradeThreePure &&
-      hand?.phase === 'playing' &&
-      window?.source === 'discard' &&
-      window.status === 'open'
-    ) {
-      hand.reactionWindow = {
-        ...window,
-        availableReactions: window.availableReactions.map((offer) => {
-          const seat = offer.playerIndex;
-          const responseTypes = getThreePureDiscardResponses(hand, seat);
-          if (!responseTypes) return offer;
-          if (room.reactions[seat] === 'peng' || room.reactions[seat] === 'ming-gang')
-            delete room.reactions[seat];
-          if (room.botPengPlans) delete room.botPengPlans[seat];
-          return { ...offer, responseTypes };
-        }),
-      };
+    // Archived payments are final. Only replace offers in the still-open collection window.
+    if (refresh && hand?.phase === 'playing' && window?.status === 'open') {
+      const availableReactions = reactionOffers(hand, window);
+      for (const { playerIndex: seat, responseTypes } of availableReactions) {
+        const prior = window.availableReactions.find((a) => a.playerIndex === seat);
+        const selected = room.reactions[seat];
+        const implicitPass = prior?.responseTypes.length === 1 && prior.responseTypes[0] === 'pass';
+        if (
+          selected &&
+          (!responseTypes.some((t) => t === selected) || (implicitPass && responseTypes.length > 1))
+        )
+          delete room.reactions[seat];
+        if (room.botPengPlans && !responseTypes.includes('peng')) delete room.botPengPlans[seat];
+      }
+      hand.reactionWindow = { ...window, availableReactions };
     }
   }
   if (room.rules === 'V1.0.8' && room.match) {
@@ -1167,7 +1165,7 @@ export function start(room: SavedRoom): void {
   for (const member of room.members) {
     if (member?.botVersion !== undefined) member.botVersion = defaultRoomBotVersion;
   }
-  room.rules = currentRules;
+  room.rules = rulesFor(ruleSetId);
   room.match = createMatch({
     ruleSetId,
     dealerIndex: randomInt(getRuleSet(ruleSetId).playerCount),

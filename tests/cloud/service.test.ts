@@ -1459,7 +1459,7 @@ describe('Sites D1 room service', () => {
         (await command(env, clients[1]!, 'game:action', { roomId, token }, id)).body.ack.ok,
       ).toBe(true);
     const saved = (await new CloudStore(env.DB).room(roomId))!.room;
-    expect(saved.rules).toBe('V1.0.16');
+    expect(saved.rules).toBe('V1.0.17');
     expect(saved.scores).toMatchObject([
       { responsibility: { trigger: 2, payer: 2 }, calculation: { payments: 1, total: 830 } },
     ]);
@@ -1489,10 +1489,10 @@ describe('Sites D1 room service', () => {
     for (const c of clients)
       expect((await command(env, c, 'room:ready', { roomId, ready: true })).body.ack.ok).toBe(true);
     const next = (await store.room(roomId))!.room;
-    expect(next.rules).toBe('V1.0.16');
+    expect(next.rules).toBe('V1.0.17');
     expect(next.match!.currentHand.legacyThreeMouth).toBeUndefined();
   });
-  it.each(['V1.0.9', 'V1.0.10', 'V1.0.11', 'V1.0.15'] as const)(
+  it.each(['V1.0.9', 'V1.0.10', 'V1.0.11', 'V1.0.15', 'V1.0.16'] as const)(
     'all D1 read paths upgrade %s metadata without changing match or history',
     async (version) => {
       const { env, db } = setup();
@@ -1508,7 +1508,7 @@ describe('Sites D1 room service', () => {
       const polled = await store.poll(session, clients[0]!.peer);
       const context = await store.context(session, clients[0]!.peer);
       for (const loaded of [direct, polled.loaded, context.loaded]) {
-        expect(loaded!.room).toEqual({ ...raw, rules: 'V1.0.16' });
+        expect(loaded!.room).toEqual({ ...raw, rules: 'V1.0.17' });
       }
     },
   );

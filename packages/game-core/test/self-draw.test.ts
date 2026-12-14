@@ -381,7 +381,7 @@ describe('current-reachable self-draw Hu flow', () => {
     expect(repeated.currentHand.result).toBe(match.currentHand.result);
   });
 
-  it('does not offer or record MingGang after the final ordinary draw empties the wall', () => {
+  it('does not offer or record Peng or MingGang after the final ordinary draw empties the wall', () => {
     const base = waitingForDrawState([ordinary('tong-6-1')]);
     let state: GameState = {
       ...base,
@@ -400,7 +400,7 @@ describe('current-reachable self-draw Hu flow', () => {
     const before = state;
 
     expect(state.wall).toEqual([]);
-    expect(state.reactionWindow?.availableReactions[0]?.responseTypes).toEqual(['pass', 'peng']);
+    expect(state.reactionWindow?.availableReactions[0]?.responseTypes).toEqual(['pass']);
     expect(
       applyAction(state, {
         type: 'SUBMIT_REACTION',
@@ -488,7 +488,7 @@ describe('current-reachable self-draw Hu flow', () => {
     expect(resolved.players.every((player) => player.melds.length === 0)).toBe(true);
   });
 
-  it('ignores corrupt empty-wall MingGang while preserving a legal Peng response', () => {
+  it('ignores corrupt empty-wall MingGang and Peng responses', () => {
     const base = waitingForDrawState([ordinary('tong-6-1')]);
     let state: GameState = {
       ...base,
@@ -504,20 +504,24 @@ describe('current-reachable self-draw Hu flow', () => {
     };
     state = applyAction(state, { type: 'DRAW_TILE' });
     state = applyAction(state, { type: 'DISCARD_TILE', tileId: 'tong-6-1' });
-    state = submitReactions(state, { 1: 'peng' });
+    state = submitReactions(state, {});
     const corrupt: GameState = {
       ...state,
       reactionWindow: {
         ...state.reactionWindow!,
         responses: state.reactionWindow!.responses.map((response, index) =>
-          index === 1 ? { ...response, type: 'ming-gang' as const } : response,
+          index === 1
+            ? { ...response, type: 'ming-gang' as const }
+            : index === 0
+              ? { ...response, type: 'peng' as const }
+              : response,
         ),
       },
     };
     const resolved = applyAction(corrupt, { type: 'RESOLVE_REACTION_WINDOW' });
 
-    expect(resolved.players[1]?.melds[0]?.type).toBe('peng');
-    expect(resolved.turnStage).toBe('waiting-for-discard');
+    expect(resolved.players[1]?.melds).toEqual([]);
+    expect(resolved.turnStage).toBe('hand-ended');
     expect(resolved.pendingScoringEvents).toEqual([]);
   });
 
@@ -555,7 +559,7 @@ describe('current-reachable self-draw Hu flow', () => {
     expect(settled.currentHand.result).toEqual(resolved.result);
   });
 
-  it('resolves Peng on the final discard, forces its discard, then ends after the next all-pass', () => {
+  it('rejects Peng on the final discard and draws immediately after all-pass', () => {
     const base = waitingForDrawState([ordinary('tong-6-1')]);
     let state: GameState = {
       ...base,
@@ -571,30 +575,10 @@ describe('current-reachable self-draw Hu flow', () => {
     };
     state = applyAction(state, { type: 'DRAW_TILE' });
     state = applyAction(state, { type: 'DISCARD_TILE', tileId: 'tong-6-1' });
-    expect(state.reactionWindow?.availableReactions[0]?.responseTypes).toEqual(['pass', 'peng']);
-    state = applyAction(submitReactions(state, { 1: 'peng' }), {
-      type: 'RESOLVE_REACTION_WINDOW',
-    });
-
-    expect(state.currentPlayerIndex).toBe(1);
-    expect(state.turnStage).toBe('waiting-for-discard');
-    expect(state.pendingAction).toEqual({ playerIndex: 1, seat: 'south', type: 'discard' });
-    expect(getAvailableAnGangs(state, 1)).toEqual([]);
-    expect(getAvailableBuGangs(state, 1)).toEqual([]);
-    expect(getAvailableSelfDrawHu(state, 1)).toBeNull();
+    expect(state.reactionWindow?.availableReactions[0]?.responseTypes).toEqual(['pass']);
     expect(
-      applyAction(state, {
-        type: 'DECLARE_AN_GANG',
-        playerIndex: 1,
-        tileFace: { category: 'number', suit: 'wan', rank: 8 },
-      }),
+      applyAction(state, { type: 'SUBMIT_REACTION', playerIndex: 1, responseType: 'peng' }),
     ).toBe(state);
-    expect(applyAction(state, { type: 'DECLARE_BU_GANG', playerIndex: 1, meldId: 'meld-1' })).toBe(
-      state,
-    );
-    expect(applyAction(state, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 1 })).toBe(state);
-
-    state = applyAction(state, { type: 'DISCARD_TILE', tileId: 'wan-8-1' });
     state = applyAction(submitReactions(state, {}), { type: 'RESOLVE_REACTION_WINDOW' });
     expect(state.phase).toBe('ended');
     expect(state.turnStage).toBe('hand-ended');
@@ -989,7 +973,7 @@ describe('current-reachable self-draw Hu flow', () => {
     expect(settled.currentHand.pendingScoringEvents).toEqual([]);
   });
 
-  it('suppresses a terminal flower-kong and leaves no self-draw candidate', () => {
+  it('settles a terminal flower-kong and leaves no self-draw candidate', () => {
     const base = waitingForDrawState([flower('flower-red-center-4')]);
     const state: GameState = {
       ...base,
@@ -1006,8 +990,8 @@ describe('current-reachable self-draw Hu flow', () => {
 
     expect(drawn.phase).toBe('ended');
     expect(drawn.result).toEqual({ type: 'draw', reason: 'wall-exhausted' });
-    expect(drawn.pendingScoringEvents).toEqual([]);
-    expect(drawn.handProgressFacts.flowerKongCount).toBe(0);
+    expect(drawn.pendingScoringEvents).toMatchObject([{ type: 'flower-kong-created' }]);
+    expect(drawn.handProgressFacts.flowerKongCount).toBe(1);
     expect(drawn.selfDrawProvenance).toBeUndefined();
     expect(getAvailableSelfDrawHu(drawn, 0)).toBeNull();
   });

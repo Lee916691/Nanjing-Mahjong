@@ -113,7 +113,12 @@ export function getWinningTileFaces(
 }
 
 export function evaluateHuStructure(input: HuStructureInput): HuStructure | null {
-  if (!isValidInput(input)) return null;
+  return huStructures(input).next().value ?? null;
+}
+
+/** Wait queries stop at the first solution; scoring can inspect every legal decomposition. */
+export function* huStructures(input: HuStructureInput): Generator<HuStructure, void> {
+  if (!isValidInput(input)) return;
 
   const allConcealedTiles = [...input.concealedTiles, input.winningTile];
   const counts = countFaces(allConcealedTiles);
@@ -126,24 +131,22 @@ export function evaluateHuStructure(input: HuStructureInput): HuStructure | null
         (counts.get(winningKey) ?? 0) === 4 &&
         countFace(input.concealedTiles, winningKey) === 3
       ) {
-        return { type: 'dragon-seven-pairs', pairs, dragon: faceFromKey(winningKey) };
-      }
-      return { type: 'seven-pairs', pairs };
+        yield { type: 'dragon-seven-pairs', pairs, dragon: faceFromKey(winningKey) };
+      } else yield { type: 'seven-pairs', pairs };
     }
   }
 
   const requiredConcealedMelds = 4 - input.melds.length;
   if (requiredConcealedMelds < 0 || allConcealedTiles.length !== requiredConcealedMelds * 3 + 2) {
-    return null;
+    return;
   }
 
   for (const pairKey of FACE_KEYS) {
     if ((counts.get(pairKey) ?? 0) < 2) continue;
     const remaining = new Map(counts);
     remaining.set(pairKey, (remaining.get(pairKey) ?? 0) - 2);
-    const concealedMelds = decomposeMelds(remaining);
-    if (concealedMelds && concealedMelds.length === requiredConcealedMelds) {
-      return {
+    for (const concealedMelds of decomposeMelds(remaining)) {
+      yield {
         type: 'standard',
         existingMeldCount: input.melds.length,
         pair: faceFromKey(pairKey),
@@ -151,8 +154,6 @@ export function evaluateHuStructure(input: HuStructureInput): HuStructure | null
       };
     }
   }
-
-  return null;
 }
 
 function isValidInput(input: HuStructureInput): boolean {
@@ -748,40 +749,31 @@ function sevenPairs(counts: ReadonlyMap<string, number>): OrdinaryTileFace[] | n
   return pairs.length === 7 ? pairs : null;
 }
 
-function decomposeMelds(counts: ReadonlyMap<string, number>): HuConcealedMeld[] | null {
-  const firstKey = FACE_KEYS.find((key) => (counts.get(key) ?? 0) > 0);
-  if (!firstKey) return [];
-
-  if ((counts.get(firstKey) ?? 0) >= 3) {
+function* decomposeMelds(
+  counts: ReadonlyMap<string, number>,
+  sequenceFirst?: string,
+): Generator<HuConcealedMeld[]> {
+  const key = FACE_KEYS.find((k) => (counts.get(k) ?? 0) > 0);
+  if (!key) {
+    yield [];
+    return;
+  }
+  const face = faceFromKey(key);
+  // When a triplet and sequence share a first tile, visit the triplet-first order only.
+  if (key !== sequenceFirst && counts.get(key)! >= 3) {
     const remaining = new Map(counts);
-    remaining.set(firstKey, (remaining.get(firstKey) ?? 0) - 3);
-    const rest = decomposeMelds(remaining);
-    if (rest) return [{ type: 'triplet', tileFace: faceFromKey(firstKey) }, ...rest];
+    remaining.set(key, counts.get(key)! - 3);
+    for (const rest of decomposeMelds(remaining))
+      yield [{ type: 'triplet', tileFace: face }, ...rest];
   }
-
-  const face = faceFromKey(firstKey);
-  if (face.category === 'number' && face.rank <= 7) {
-    const secondKey = `${face.suit}-${face.rank + 1}`;
-    const thirdKey = `${face.suit}-${face.rank + 2}`;
-    if ((counts.get(secondKey) ?? 0) > 0 && (counts.get(thirdKey) ?? 0) > 0) {
-      const remaining = new Map(counts);
-      for (const key of [firstKey, secondKey, thirdKey]) {
-        remaining.set(key, (remaining.get(key) ?? 0) - 1);
-      }
-      const rest = decomposeMelds(remaining);
-      if (rest) {
-        return [
-          {
-            type: 'sequence',
-            tiles: [face, faceFromKey(secondKey), faceFromKey(thirdKey)],
-          },
-          ...rest,
-        ];
-      }
-    }
-  }
-
-  return null;
+  if (face.category !== 'number' || face.rank > 7) return;
+  const second = `${face.suit}-${face.rank + 1}`,
+    third = `${face.suit}-${face.rank + 2}`;
+  if (!counts.get(second) || !counts.get(third)) return;
+  const remaining = new Map(counts);
+  for (const k of [key, second, third]) remaining.set(k, counts.get(k)! - 1);
+  for (const rest of decomposeMelds(remaining, key))
+    yield [{ type: 'sequence', tiles: [face, faceFromKey(second), faceFromKey(third)] }, ...rest];
 }
 
 function countFaces(tiles: readonly OrdinaryHandTile[]): Map<string, number> {

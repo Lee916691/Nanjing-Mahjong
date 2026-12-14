@@ -269,7 +269,7 @@ Socket.IO 只负责传输事件，不负责裁判规则。
 - 通用 `evaluateHuStructure` 只负责普通四面子一将、七对、龙七对和既有 Meld 对结构数量的影响；普通结构显式保存 `existingMeldCount`，使结果校验可以确认已有副露与暗手面子合计为四组，而不重跑拆牌算法。通用层不计算南京规则资格或金额。
 - `hu.ts` 同时提供集中式纯运行时校验，完整校验普通牌实体、Meld metadata、HuStructure、HuPattern、HuEvaluation、HandResult 和 Hu scoring event；Match completion 与 settlement 复用同一套边界校验。
 - `nanjing-open` RuleSet 在胡牌发生时计算门清、对对胡、全球独钓、混一色、清一色、无花果、压绝、花数与硬花资格，并生成最终 `ScoreTransfer` 快照。Settlement 只校验和执行快照，不重算胡牌公式、比下胡或付款关系。
-- 玩家放弃一次真实弃牌胡机会后记录独立的过手胡状态；该状态持续到玩家自己弃牌，期间同时禁止后续点炮胡和抢补杠胡。摸牌本身不提前解除。
+- 玩家放弃一次真实弃牌胡机会（四人也包括抢补杠胡）后记录独立的过手胡状态；该状态持续到玩家自己弃牌，期间同时禁止后续点炮胡和抢补杠胡。摸牌本身不提前解除。
 - 局结束写入 typed `HandResult`。胡牌结果只保存共同 winning tile、付款者和有序 winners/evaluation；流局结果保存耗尽原因。金额账本只存在于 pending scoring events 的 transfers 中。
 
 ## 12. 补杠事务边界
@@ -277,9 +277,9 @@ Socket.IO 只负责传输事件，不负责裁判规则。
 - 玩家每次通过运行期真实摸牌或补花/杠后尾补得到普通牌时，Reducer 只针对当时已经存在且牌面唯一的合法 Peng 写入 `BuGangDrawProvenance { targetMeldId, tileId }`。Peng 创建不回扫旧手牌；弃牌、暗手消费、补杠成立及抢补杠胡都会按实体牌清理来源记录。
 - `DECLARE_BU_GANG` 只提交玩家和原 Peng 的 `meldId`。Reducer 通过 provenance 锁定碰后由本人摸入的具体第四张实体牌，建立 `PendingBuGangIntent`，但声明阶段不移牌、不升级 Meld、不计分、不尾补；availability、声明、全 Pass finalize 与抢杠解析复用同一来源验证。
 - 抢补杠窗口全 Pass 后，Reducer 再次验证 intent，将原 Peng 在原位置升级为 BuGang：保留 `meldId`、前三张顺序、`claimedTileId` 和 `fromPlayerIndex`，末尾追加第四张，且不增加 `nextMeldSequence`。
-- 正式补杠成立时，RuleSet 生成由原点碰者向补杠者支付实际 20 分的 transfer 快照；随后复用明杠/暗杠的牌墙尾部补牌、连续补花和终局花事件抑制路径。
+- 正式补杠成立时，RuleSet 生成由原点碰者向补杠者支付实际 20 分的 transfer 快照；随后复用明杠/暗杠的牌墙尾部补牌、连续补花和末张花杠结算路径。
 - 抢补杠胡时第四张只从声明者暗手移除一次，原 Peng 保持不变；不产生补杠事件、不收补杠分、不尾补。声明者独自向每名赢家支付其单份胡牌分三份，并按敞开头比下胡生成最终快照。当声明者是当前承包受益者，合法抢补杠仍立即结束和结算；不重定向抢胡付款、不计承包结算次数，清除已结束手牌的承包。原承包与当前补杠声明者不匹配的异常状态保留既有取消保护。
-- `GameState.handProgressFacts` 保存结算队列清空后的 typed 局内事实。成功暗杠、成功直接明杠/补杠和实际成立的花杠在正式 gameplay 事件处累计；杠开、包子结算、自摸、两类罚分和四风归齐也有独立计数字段。V1.0.11起自摸及成功暗杠、明杠/补杠的次数不再参与第16局续庄判断，但保留字段、累计与合法性校验以兼容存档；新手牌全部归零，声明失败或终局抑制事件不计入。
+- `GameState.handProgressFacts` 保存结算队列清空后的 typed 局内事实。成功暗杠、成功直接明杠/补杠和实际成立的花杠在正式 gameplay 事件处累计；杠开、包子结算、自摸、两类罚分和四风归齐也有独立计数字段。V1.0.11起自摸及成功暗杠、明杠/补杠的次数不再参与第16局续庄判断，但保留字段、累计与合法性校验以兼容存档；新手牌全部归零，声明失败不计入。
 - `applyGameActionToMatch` 在同一次动作中结算胡牌、补杠和尾补花杠事件。`completeCurrentHand` 只接受已经 ended、具有完整合法 typed result 且局内事实合法的 hand，并从 result 与可信 facts 推导庄家推进；抢补杠、一炮多响、庄家胡和流局仍不过庄，第16有效庄家轮次再按两种罚分、四风归齐、花杠和大牌五类额外条件决定续庄。
 - 当前可达状态下的自摸入口复用同一 Hu evaluator、Hu evaluation、`PendingHuScoringEvent`、`HandResult` 和 transfer settlement。未来进园子只需改变 RuleSet 事件时输出；当前阶段仍没有 UI 或网络响应计时器。
 
@@ -288,12 +288,18 @@ Socket.IO 只负责传输事件，不负责裁判规则。
 - Phase 13A 建立的自摸闭环已由 Phase 14A 扩展到地胡；Phase 14C-T1 实现杠后承包的非胡实时收入付款重定向，Phase 14C-T2 实现合法花开/杠开承包胡闭环；其他包子仍留待后续阶段，当前也不实现 UI、server 或 timer。
 - `GameState` 同一时间最多保存一份 `SelfDrawProvenance`。它绑定当前候选玩家、具体普通牌实体 ID 和 `initial-dealer`、`wall-head`、`flower-replacement`、`ming-gang-tail`、`an-gang-tail`、`bu-gang-tail` 之一，不保存摸牌历史，也不复用补杠来源证明。
 - 初始庄家来源在完整发牌与初始补花结束后建立。无初始补花时绑定庄家发牌过程中最后取得的普通牌；有初始补花时绑定庄家补花流程最终补入的普通牌。该来源只用于首次弃牌前的天胡候选。
-- 普通墙头或杠尾直接取得普通牌时记录直接来源。只要先取得花牌，最终普通牌就记录为 `flower-replacement`；该 variant 同时记录本次真实补花链是否新创建了未去重、未被终局抑制的 flower-kong event。
+- 普通墙头或杠尾直接取得普通牌时记录直接来源。只要先取得花牌，最终普通牌就记录为 `flower-replacement`；该 variant 同时记录本次真实补花链是否新创建了未去重的 flower-kong event。
 - RuleSet 按来源互斥分类：直接杠尾为杠开；补花链未形成新花杠为花开；形成新花杠为杠开；初始庄家优先分类为天胡。花开与杠开不会同时出现在 evaluation 中。
 - `getAvailableSelfDrawHu` 与 `DECLARE_SELF_DRAW_HU` 共用同一候选验证边界。验证按 provenance 的实体 ID 从暗手只读副本中精确移除一次，将剩余牌作为 `concealedTiles`、该实体作为 `winningTile` 送入 evaluator，避免把已经在手中的自摸牌计算两次。
 - `SelfDrawWinHandResult` 只有一个 `winner`，不伪造 `payerPlayerIndex` 或 `winners` 数组。一个 `PendingSelfDrawHuScoringEvent` 保存 RuleSet 生成的全部付款 transfers；普通自摸由三家分别付款，天胡由三家各付1000。Settlement 仍只验证并执行 transfer 快照，不理解自摸公式或重建付款人。
 - 自摸 action 原子结束本局、清除 provenance、更新 `selfDrawCount`，杠开时同时更新 `gangKaiCount`。Match 在同一次 action 中结算事件；`completeCurrentHand` 从 typed result 与局内 facts 处理庄家自摸、闲家过庄、杠开不过庄和第16有效庄家轮次的大牌及其他续庄条件。闲家普通自摸仅平胡或门清平胡时不再独立续庄；花开、地胡自摸等按大牌判断，付款保持不变。
-- 摸到牌墙最后一张普通牌后，本局继续保持 `waiting-for-discard`，玩家可以自摸或弃牌。若弃牌则正常开放响应窗口；无人响应且牌墙为空后流局。补花链耗尽仍立即流局，最后一张终局花的花杠事件仍被抑制。
+- 摸到牌墙最后一张普通牌后，本局继续保持 `waiting-for-discard`，玩家可以自摸或弃牌。四人墙空弃牌只开放胡（含特殊胡）或过；无人胡则流局。补花链耗尽先结算末张花杠再流局。
+
+### 四人 V1.0.17 边界修订与验收（2026-12-14）
+
+原先首个拆法、提前入账以及把特殊胡等同实际碰杠会造成漏胡、误付款或错误续庄。按规则第6、8、14、17～23章，核心枚举合法自然胡结构，仅按牌型分择优，再检查并列最优拆法是否均满足单听加花条件，特殊胡独立于实际碰杠资格，抢杠放弃记过手；房间与人机共用权威选项，Web 仅展示确认后的公开事件。D1、SQLite 沿用房间 JSON，不接受客户端金额、候选或听口，不公开内部窗口。非法动作原子拒绝。历史账目、天胡、真实报听限制、责任优先级和双人不变。
+
+验收：核心牌例覆盖多解与软花、末张胡过和花杠、特殊胡加地胡、风牌三清正反例、弃牌奖罚遇多响/碰杠/全过、承包及第16局；服务端验证旧窗口恢复、无提前播报和重复支付。运行工作区测试、Cloud 合约、类型、Lint、格式与构建。
 
 ## 14. 三项特殊弃牌实时结算边界
 
@@ -303,8 +309,8 @@ Socket.IO 只负责传输事件，不负责裁判规则。
 - 四张相同弃牌直接复用玩家不可删除的 `DiscardRecord` 历史，以同一牌面、四个合法且互异的实体 ID 和本次新追加的第四张记录为触发依据；被 Peng / MingGang 标记领取的旧弃牌仍参与统计。
 - 每项触发都通过一个 source-discriminated `RuleSet.getSpecialDiscardScoreTransfers` context 生成新的不可变 `ScoreTransfer[]` 快照。RuleSet 只接收玩家索引、牌面或完成风等最小只读事实，不接收 GameState、MatchState 或客户端金额。
 - 同一弃牌触发多项规则时，pending event 按规则章节稳定追加：跟打一圈、四张相同、四风归齐。Match settlement 仍只校验 typed metadata 并通用执行 transfers，不识别玩法公式、不调用 RuleSet、不重算金额。
-- 三项事件在弃牌成立时实时生成并由同一次 Match action 结算；之后的 Hu 或全 Pass 流局不会撤销已经产生的转账。对应 `HandProgressFacts` 与事件原子递增，并参与第16有效庄次额外续庄判断。
-- Phase 14C-T1 已在这些事件的最终快照边界接入杠后承包付款重定向；其他包子规则仍未实现。
+- 四人弃牌奖罚候选不得在有人可响应时提前公开或入账。仅在内部弃牌窗口保留待确认标记和弃牌前承包依据，保留原跟打及风序列供复核；无可选响应可直接确认。正式裁决有胡则丢弃，否则按弃牌事实重新生成并先于碰杠或流局确认，事实与入账同步。旧窗口无标记不补算。
+- Phase 14C-T1 已在这些事件的最终快照边界接入杠后承包付款重定向。
 
 ## 15. 听牌纯查询与地胡报听边界
 
@@ -312,14 +318,14 @@ Socket.IO 只负责传输事件，不负责裁判规则。
 - 初始发牌和所有玩家初始补花完成后，Reducer 为三名闲家计算资格。仅听牌者按庄家下家起的座次进入 `di-hu-decision` 队列；全部决定完成前庄家仍是当前主动玩家，但不能出牌或天胡。决定 Action 只提交 `declare` 或 `pass`，听牌面快照始终由服务端从权威手牌重算。
 - 完整 `GameState.diHuDeclarations` 中的声明与 `winningTileFaces` 是服务端内部裁判状态。未来安全视图只能公开已经声明的玩家；未听者、pass 玩家和任何 wait faces 都必须隐藏。当前阶段不实现 server 安全视图，也不把 `eligiblePlayerIndices` 或 `passedPlayerIndices` 持久化。
 - 报听玩家只能弃 `SelfDrawProvenance` 指向的当前具体实体；声明在合法摸切、过手胡和合法等听口杠后保留。Peng 与 BuGang 禁止；MingGang 和 AnGang 必须以杠后重新计算的听牌面与声明快照完全相等为条件，并在 availability 与 action 解析时双重校验。
-- 地胡沿用 `discard`、`self-draw`、`rob-bu-gang` 三种既有胡牌来源，只作为稳定排序的 `HuPattern`。Reducer 向 RuleSet 传入当前赢家的最小声明摘要和庄家索引；RuleSet 验证赢家非庄家、和牌面命中快照后加 30 单份分，再沿用敞开头倍数与既有付款拓扑。天胡与地胡互斥。
+- 地胡沿用 `discard`、`self-draw`、`rob-bu-gang` 三种既有胡牌来源，只作为稳定排序的 `HuPattern`。Reducer 向 RuleSet 传入当前赢家的最小声明摘要和庄家索引；RuleSet 验证赢家非庄家、和牌面命中快照（四人三嘴、三清特殊胡免查牌面命中）后加 30 单份分，再沿用敞开头倍数与既有付款拓扑。天胡与地胡互斥。
 - 声明 Action 不产生 scoring event。胡牌继续生成携带最终 transfers 的 `hu-resolved` 事件，通用 Match settlement 不重算地胡金额；Match 仅在事务边界拒绝庄家伪造的地胡 metadata。`prepareNextHand` 通过新一轮发牌重新创建决定状态，不继承上一手队列、声明或听牌面。
 
 ## 16. 杠后承包非胡实时结算边界
 
 - `GameState.gangPackage` 是 `none | active` 的单一权威状态，同一时刻至多一项 active 承包，不保存金额、转账、倒计时、事件 ID、历史或剩余回合数。active 状态只保存付款人、受益者、`ming-gang | bu-gang` 来源和建立它的真实公开杠 Meld ID。
 - 直接明杠只在响应窗口正式解析并原子创建 Meld 与计分事件后建立承包；补杠只在抢杠窗口全 Pass、原 Peng 正式升级并原子创建事件后建立。被抢补杠不建立承包，暗杠和花杠也不建立承包；已有 active 承包始终保留，不被后续杠替换或嵌套。
-- 承包经过杠尾补牌、连续补花、暗杠、补杠、花杠及 Match settlement 保持有效，直到受益者首次合法弃牌 action 完成。非法弃牌原引用 no-op；结束弃牌触发的特殊事件先使用仍有效的承包生成不可变 transfer 快照，再把状态清为 none。新手牌统一重置为 none。
+- 承包经过杠尾补牌、连续补花、暗杠、补杠、花杠及 Match settlement 保持有效，直到受益者首次合法弃牌 action 完成。非法弃牌原引用 no-op；结束弃牌时保留该次奖罚的原承包依据，并把活动状态清为 none。仅在确认无人胡牌后按该依据生成不可变 transfer 快照。新手牌统一重置为 none。
 - RuleSet 继续只根据最小规则 context 生成基础 `ScoreTransfer[]`，不读取 `GameState` 或承包生命周期。Reducer 的局部纯重定向步骤在非 Hu scoring event 最终创建边界逐条处理，只把收款人为受益者的 transfer 付款人改为承包人。
 - 重定向保持 amount、receiver、事件 source、metadata、transfer 数量和顺序不变，不聚合重复付款人与收款人方向；受益者对外付款和其他 receiver 的收入不变。运行时 validator 精确拒绝多余/缺失字段、非法玩家索引、同一付款人与受益者、未知来源、空或错误 Meld 引用以及来源付款人不一致，损坏状态或 RuleSet transfer 使相关 action 事务性 no-op。
 - Match settlement 完全不读取 `gangPackage`，只验证并批量应用最终 transfer 快照；重复 payer/receiver transfer 是合法的独立份额。直接明杠、暗杠、补杠、花杠和特殊弃牌等非 Hu 实时收入不增加 `packageSettlementCount`。
