@@ -40,6 +40,8 @@ import {
   offenseTurns,
   yuque142Turns,
   yuque142Version,
+  yuque15Turns,
+  yuque15Version,
 } from '../packages/game-core/dist/ai/offense.js';
 const kongTurns = new Map([
   [kongStrategy, { reaction: decideV12Reaction, discard: decideV12Discard }],
@@ -91,9 +93,17 @@ for (const arm of ['T', 'S', 'TS']) {
   kongTurns.set(p, offenseTurns(arm));
 }
 
+const routes143 = { ...balancedStrategy, name: 'AI_V1_4_3_ROUTES', version: '1.4.3-dev-routes' };
+register(routes143);
+kongTurns.set(routes143, yuque15Turns());
+
 const release142 = { ...balancedStrategy, name: 'AI_V1_4_2', version: yuque142Version };
 register(release142);
 kongTurns.set(release142, yuque142Turns());
+
+const release15 = { ...balancedStrategy, name: 'AI_V1_5', version: yuque15Version };
+register(release15);
+kongTurns.set(release15, yuque15Turns());
 
 // Only the offline V1.5 runner opts in. Room policies and older benchmarks never load these arms.
 export function registerV15(arm, turns) {
@@ -282,6 +292,7 @@ export function simulate({
   eachAttackChange,
   auditStep,
   auditPlan,
+  handAudit,
   evaluation,
   kongMetrics,
   defenseMetrics,
@@ -296,6 +307,10 @@ export function simulate({
   });
   const random = rng(seed),
     policyRandom = seats.map((_, i) => rng(fork?.random[i] ?? seed ^ (0x172bd + i)));
+  const turnsBySeat = policies.map((policy) => {
+    const turns = kongTurns.get(policy);
+    return handAudit?.wrapTurns?.(turns) ?? turns;
+  });
   const dealerIndex = Math.floor(random() * 4);
   let match = fork?.match ?? createMatch({ ruleSetId: 'nanjing-open', dealerIndex });
   const wallSeeds = [];
@@ -332,6 +347,10 @@ export function simulate({
           currentHandStatus: 'playing',
         };
       }
+      handAudit?.start(
+        match,
+        policyRandom.map((r) => r.state()),
+      );
       const beforeScores = match.cumulativeScores,
         turns = [0, 0, 0, 0],
         first = [false, false, false, false],
@@ -533,7 +552,7 @@ export function simulate({
         for (const seat of payers) stats[seat].discharges++;
         match = settlePendingScoringEvents({ ...match, currentHand: game });
       }
-      if (fork) dispatch({ type: 'DISCARD_TILE', tileId: fork.tile }, true);
+      if (fork && !fork.wholeHand) dispatch({ type: 'DISCARD_TILE', tileId: fork.tile }, true);
       else dispatch({ type: 'START_GAME' });
       while (match.currentHand.phase !== 'ended') {
         const game = match.currentHand,
@@ -570,14 +589,12 @@ export function simulate({
               const time = performance.now();
               const kongPolicy = usesKongs(policies[r.playerIndex]);
               const { action, analysis, plan } = kongPolicy
-                ? kongTurns
-                    .get(policies[r.playerIndex])
-                    .reaction(
-                      match.currentHand,
-                      r.playerIndex,
-                      policyRandom[r.playerIndex],
-                      debug || (evaluation && !attackEvaluation),
-                    )
+                ? turnsBySeat[r.playerIndex].reaction(
+                    match.currentHand,
+                    r.playerIndex,
+                    policyRandom[r.playerIndex],
+                    debug || (evaluation && !attackEvaluation),
+                  )
                 : decideReactionTurn(
                     game,
                     policies[r.playerIndex],
@@ -642,7 +659,7 @@ export function simulate({
             const time = performance.now();
             const kongPolicy = usesKongs(policies[seat]);
             const { action, analysis, fallback, attack } = kongPolicy
-              ? kongTurns.get(policies[seat]).discard(game, policyRandom[seat], debug, pengPlan)
+              ? turnsBySeat[seat].discard(game, policyRandom[seat], debug, pengPlan)
               : decideDiscardTurn(game, policies[seat], policyRandom[seat], debug, pengPlan);
             const expectedPlan = pengPlan;
             if (expectedPlan)
@@ -896,6 +913,7 @@ export function simulate({
         if (net !== transferNet[i] || s.net !== match.cumulativeScores[i] - initial[i])
           throw Error('Score mismatch');
       }
+      handAudit?.end(end, transferNet);
       if (mouthMetrics || fork) {
         const outcome = {
           net: transferNet,

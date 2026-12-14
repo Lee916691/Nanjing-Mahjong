@@ -226,14 +226,14 @@ async function table(env: Env) {
   return { clients, roomId };
 }
 describe('Sites D1 room service', () => {
-  it('adds and fills only V1.4.2 seats and names all bots 雨雀', async () => {
+  it('adds and fills only V1.5 seats and names all bots 雨雀', async () => {
     const { env } = setup();
     const host = await client(env);
     const created = await command(env, host, 'room:create', { name: '房主' });
     const roomId = created.body.ack.roomId!;
-    expect(created.body.state?.botOptions).toEqual([{ version: '1.4.2', name: '雨雀' }]);
+    expect(created.body.state?.botOptions).toEqual([{ version: '1.5', name: '雨雀' }]);
 
-    for (const botVersion of ['1.0.1', '1.3.1']) {
+    for (const botVersion of ['1.0.1', '1.3.1', '1.4.2', '1.4.3-dev-routes', '1.5-dev-M']) {
       const single = await command(env, host, 'room:add-bot', { roomId, seat: 1, botVersion });
       const bulk = await command(env, host, 'room:fill-bots', { roomId, botVersion });
       expect(single.body.ack.error?.code).toBe('BAD_REQUEST');
@@ -241,16 +241,16 @@ describe('Sites D1 room service', () => {
     }
 
     const added = await command(env, host, 'room:add-bot', { roomId, seat: 1 });
-    expect(added.body.state?.players[1]).toMatchObject({ botVersion: '1.4.2', name: '雨雀' });
+    expect(added.body.state?.players[1]).toMatchObject({ botVersion: '1.5', name: '雨雀' });
     const explicit = await command(env, host, 'room:add-bot', {
       roomId,
       seat: 2,
-      botVersion: '1.4.2',
+      botVersion: '1.5',
     });
     expect(explicit.body.ack.ok).toBe(true);
     const filled = await command(env, host, 'room:fill-bots', { roomId });
     expect(filled.body.state?.players.slice(1)).toMatchObject(
-      Array.from({ length: 3 }, () => ({ botVersion: '1.4.2', name: '雨雀' })),
+      Array.from({ length: 3 }, () => ({ botVersion: '1.5', name: '雨雀' })),
     );
   });
 
@@ -268,6 +268,7 @@ describe('Sites D1 room service', () => {
     expect(room.status).toBe('playing');
     room.members[1] = { botVersion: '1.3.1' };
     room.members[2] = { botVersion: '1.0.1' };
+    room.members[3] = { botVersion: '1.4.2' };
     db.db.prepare('UPDATE cloud_rooms SET body=? WHERE id=?').run(JSON.stringify(room), roomId);
     const fingerprint = createHash('sha256')
       .update(JSON.stringify(['room:add-bot', { commandId, ...args }]))
@@ -275,9 +276,10 @@ describe('Sites D1 room service', () => {
     db.db.prepare('UPDATE cloud_commands SET fingerprint=? WHERE id=?').run(fingerprint, commandId);
 
     const resumed = (await (await call(env, '/api/connect', host)).json()) as { state: RoomView };
-    expect(resumed.state.players.slice(1, 3)).toMatchObject([
+    expect(resumed.state.players.slice(1)).toMatchObject([
       { botVersion: '1.3.1', name: '雨雀' },
       { botVersion: '1.0.1', name: '雨雀' },
+      { botVersion: '1.4.2', name: '雨雀' },
     ]);
     const replay = await command(env, host, 'room:add-bot', args, commandId);
     expect(replay.body.ack).toEqual(added.body.ack);
@@ -288,9 +290,9 @@ describe('Sites D1 room service', () => {
     const next = await command(env, host, 'room:ready', { roomId, ready: true });
     expect(next.body.state?.status).toBe('playing');
     expect(next.body.state?.players.slice(1).map((seat) => seat?.botVersion)).toEqual([
-      '1.4.2',
-      '1.4.2',
-      '1.4.2',
+      '1.5',
+      '1.5',
+      '1.5',
     ]);
   });
   it('advances after the request without polls, rejects stale workers and pauses for a disconnected human', async () => {
@@ -480,10 +482,10 @@ describe('Sites D1 room service', () => {
     const added = await command(env, owner!, 'room:add-bot', {
       roomId,
       seat: 3,
-      botVersion: '1.4.2',
+      botVersion: '1.5',
     });
     expect(added.body.state?.players[3]).toMatchObject({
-      botVersion: '1.4.2',
+      botVersion: '1.5',
       ready: true,
       name: '雨雀',
     });
@@ -505,7 +507,7 @@ describe('Sites D1 room service', () => {
     const loaded = (await store.room(roomId))!.room;
     expect(loaded.members).toHaveLength(4);
     expect(loaded.members.every(Boolean)).toBe(true);
-    expect(loaded.members[3]).toEqual({ botVersion: '1.4.2' });
+    expect(loaded.members[3]).toEqual({ botVersion: '1.5' });
     expect((await command(env, owner!, 'room:remove-bot', { roomId, seat: 3 })).body.ack.ok).toBe(
       true,
     );
@@ -547,8 +549,8 @@ describe('Sites D1 room service', () => {
       players: [
         { ready: false },
         { ready: false },
-        { ready: true, botVersion: '1.4.2' },
-        { ready: true, botVersion: '1.4.2' },
+        { ready: true, botVersion: '1.5' },
+        { ready: true, botVersion: '1.5' },
       ],
     });
     expect((await command(env, owner!, 'room:leave', { roomId })).body.ack.ok).toBe(true);

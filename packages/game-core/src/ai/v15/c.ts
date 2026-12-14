@@ -3,40 +3,12 @@ import { attackExclusions } from '../attack-turns.js';
 import { createAiObservation, type AiObservation } from '../observation.js';
 import type { yuque142Turns } from '../offense.js';
 import { projectOrdinaryDraw } from '../peng.js';
-import { targetRoutes } from '../peng-routes.js';
+import { routes, type Route } from '../peng-routes.js';
 import { countFaces, createHandEvaluator, faceIndex } from '../shanten.js';
 import { quote } from './b-quote.js';
 
 type Turns = ReturnType<typeof yuque142Turns>;
-type Route = { name: string; shanten: number; improving: number };
-export function routes(o: AiObservation): Route[] {
-  const result: Route[] = targetRoutes(o);
-  if (o.melds.length) return result;
-  // Each live odd face supplies one cheap pair. Further slots cost two copies apiece.
-  let needed = 7,
-    singles = 0,
-    cheap = 0,
-    doubles = 0,
-    capacity = 0;
-  for (const [i, n] of countFaces(o.hand).entries()) {
-    needed -= Math.floor(n / 2);
-    const left = 4 - o.knownCounts[i]!;
-    const single = n % 2 && left > 0 ? 1 : 0;
-    if (single) {
-      singles++;
-      cheap |= 1 << i;
-    }
-    if (left - single >= 2) doubles |= 1 << i;
-    capacity += single + Math.floor((left - single) / 2);
-  }
-  if (capacity >= needed)
-    result.push({
-      name: 'seven-pairs',
-      shanten: needed + Math.max(0, needed - singles) - 1,
-      improving: cheap | (needed > singles ? doubles : 0),
-    });
-  return result;
-}
+export { routes };
 function distinct(tiles: readonly OrdinaryHandTile[]) {
   const unique = new Map<number, OrdinaryHandTile>();
   for (const t of tiles) {

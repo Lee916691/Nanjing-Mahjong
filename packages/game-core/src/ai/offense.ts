@@ -8,6 +8,7 @@ import { balancedTurns } from './balanced-defense.js';
 import { evaluateDiscards, naturalWaits } from './discard.js';
 import { createAiObservation } from './observation.js';
 import type { AiObservation } from './observation.js';
+import { routeCandidates, withinLookaheadBudget } from './offense-143.js';
 import { massEvaluator } from './offense-mass.js';
 import { projectOrdinaryDraw } from './peng.js';
 import { countFaces, faceIndex } from './shanten.js';
@@ -70,6 +71,7 @@ function oneAwayChoice(
   rows: Candidate[],
   a: Candidate,
   scores?: Map<Candidate, number>,
+  expansion?: { baseline: Candidate; added: Candidate[] },
 ) {
   if (
     a.shanten !== 1 ||
@@ -79,12 +81,12 @@ function oneAwayChoice(
   )
     return a;
   const options = rows.filter((c) => c.effectiveTileCount >= a.effectiveTileCount);
-  if (
-    options.length < 2 ||
-    options.length > 4 ||
-    options.reduce((n, c) => n + c.effectiveFaceCount, 0) > 36
-  )
-    return a;
+  if (!withinLookaheadBudget(options)) return a;
+  if (expansion) {
+    const extra = routeCandidates(o, rows, a.effectiveTileCount);
+    if (withinLookaheadBudget(extra)) expansion.added = extra;
+  }
+  if (options.length < 2 && !expansion?.added.length) return a;
   const value = (c: Candidate) => {
     const discarded = o.hand.find((t) => t.id === c.tileId)!;
     const standing = { ...o, hand: o.hand.filter((t) => t.id !== discarded.id) };
@@ -104,14 +106,19 @@ function oneAwayChoice(
   scores?.set(a, base);
   let chosen = a,
     high = base * 1.05;
-  for (const c of options) {
-    if (c === a) continue;
+  const consider = (c: Candidate) => {
     const score = value(c);
     scores?.set(c, score);
     if (score > high) {
       high = score;
       chosen = c;
     }
+  };
+  for (const c of options) if (c !== a) consider(c);
+  if (expansion) {
+    // Snapshot M before comparing the additional cuts at the same threshold.
+    expansion.baseline = chosen;
+    for (const c of expansion.added) consider(c);
   }
   return chosen;
 }
@@ -168,7 +175,7 @@ function choices(
   o: AiObservation,
   winds: readonly WindTileKind[],
   arm: Arm,
-  variant?: { arm: Arm142; game: GameState },
+  variant?: { arm: Arm142 | 'routes'; game: GameState; debug?: boolean },
 ) {
   const rows = evaluateDiscards(o),
     first = rows[0]!;
@@ -218,12 +225,36 @@ function choices(
       best = c;
     }
   }
-  const c = arm === 'C' || scores ? oneAwayChoice(o, winds, candidates, best, scores) : best;
-  if (variant)
+  const expansion =
+    variant?.arm === 'routes' && best.shanten === 1
+      ? { baseline: best, added: [] as Candidate[] }
+      : undefined;
+  const trace = expansion && variant?.debug ? new Map<Candidate, number>() : undefined;
+  const c =
+    arm === 'C' || scores
+      ? oneAwayChoice(o, winds, candidates, best, scores ?? trace, expansion)
+      : best;
+  if (variant) {
+    const chosen = choose142(
+      variant.arm === 'routes' ? 'S' : variant.arm,
+      variant.game,
+      o,
+      candidates,
+      c,
+    );
     return {
-      chosen: choose142(variant.arm, variant.game, o, candidates, c).tileId,
-      baseChoice: c.tileId,
+      chosen: chosen.tileId,
+      baseChoice: variant.arm === 'routes' ? (expansion?.baseline ?? chosen).tileId : c.tileId,
+      details:
+        trace && expansion
+          ? {
+              initial: best.tileId,
+              added: expansion.added.map((r) => r.tileId),
+              scores: Object.fromEntries([...trace].map(([row, score]) => [row.tileId, score])),
+            }
+          : undefined,
     };
+  }
   return {
     chosen: scores ? improvedChoice(o, winds, c, scores).tileId : c.tileId,
     baseChoice: scores ? c.tileId : best.tileId,
@@ -242,28 +273,36 @@ interface Turns {
 }
 export const yuque142Version = '1.4.2';
 export const yuque142Turns = () => offenseTurns('S');
-export function offenseTurns(arm: Arm | Arm142): Turns {
-  const variant = arm === 'T' || arm === 'S' || arm === 'TS';
+export const yuque15Version = '1.5';
+export const yuque15Turns = () => offenseTurns('routes');
+
+export function offenseTurns(arm: Arm | Arm142 | 'routes'): Turns {
+  const variant = arm === 'T' || arm === 'S' || arm === 'TS' || arm === 'routes';
   return {
     reaction: balancedTurns.reaction,
     discard(...args: Parameters<typeof balancedTurns.discard>) {
-      const [g, , , plan] = args,
+      const [g, , debug, plan] = args,
         old = balancedTurns.discard(...args),
-        seat = g.currentPlayerIndex;
+        seat = g.currentPlayerIndex,
+        routes =
+          arm === 'routes' &&
+          g.players.length === 4 &&
+          g.ruleSetId === 'nanjing-open' &&
+          !g.legacyThreeMouth;
       if (
         old.action.type !== 'DISCARD_TILE' ||
         old.fallback ||
         attackExclusions(g, !!plan).length ||
-        g.players[seat]!.melds.length >= 3 ||
+        g.players[seat]!.melds.length > (routes ? 3 : 2) ||
         g.gangPackage.status === 'active'
       )
         return old;
       const o = createAiObservation(g),
-        { chosen, baseChoice } = choices(
+        { chosen, baseChoice, details } = choices(
           o,
           g.specialDiscardTracking.windSequences[seat]!.winds,
           variant ? 'C' : arm,
-          variant ? { arm, game: g } : undefined,
+          variant ? { arm: arm === 'routes' && !routes ? 'S' : arm, game: g, debug } : undefined,
         ),
         baseline =
           variant || arm === 'C' || arm === 'D1' || arm === 'D' ? baseChoice : old.action.tileId;
@@ -271,7 +310,7 @@ export function offenseTurns(arm: Arm | Arm142): Turns {
         ...old,
         action: { type: 'DISCARD_TILE' as const, tileId: chosen },
         attack: { baseline, report: { chosen, reason: 'offense-' + arm } },
-        analysis: args[2] ? { baseline, chosen, arm } : undefined,
+        analysis: debug ? { baseline, chosen, arm, ...details } : undefined,
       };
     },
   };

@@ -96,3 +96,33 @@ export function targetRoutes(o: AiObservation) {
     improving: d.improving,
   }));
 }
+
+export type Route = { name: string; shanten: number; improving: number };
+export function routes(o: AiObservation): Route[] {
+  const result: Route[] = targetRoutes(o);
+  if (o.melds.length) return result;
+  // Each live odd face supplies one cheap pair. Further slots cost two copies apiece.
+  let needed = 7,
+    singles = 0,
+    cheap = 0,
+    doubles = 0,
+    capacity = 0;
+  for (const [i, n] of countFaces(o.hand).entries()) {
+    needed -= Math.floor(n / 2);
+    const left = 4 - o.knownCounts[i]!;
+    const single = n % 2 && left > 0 ? 1 : 0;
+    if (single) {
+      singles++;
+      cheap |= 1 << i;
+    }
+    if (left - single >= 2) doubles |= 1 << i;
+    capacity += single + Math.floor((left - single) / 2);
+  }
+  if (capacity >= needed)
+    result.push({
+      name: 'seven-pairs',
+      shanten: needed + Math.max(0, needed - singles) - 1,
+      improving: cheap | (needed > singles ? doubles : 0),
+    });
+  return result;
+}

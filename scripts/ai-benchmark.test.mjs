@@ -340,12 +340,15 @@ test('offense-only experiment arms are offline and released room strategies rema
     'AI_V1_4_2_T',
     'AI_V1_4_2_S',
     'AI_V1_4_2_TS',
+    'AI_V1_4_3_ROUTES',
   ]) {
     assert.equal(getRoomBot(strategies.get(name).version), undefined);
   }
   assert.ok(getRoomBot('1.0.1'));
   assert.ok(getRoomBot('1.3.1'));
   assert.ok(getRoomBot('1.4.2'));
+  assert.equal(strategies.get('AI_V1_5').version, '1.5');
+  assert.ok(getRoomBot('1.5'));
 });
 
 test('released 1.4.2 replays frozen S actions and settlement', () => {

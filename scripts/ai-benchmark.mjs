@@ -25,7 +25,7 @@ const t95 = [
   2.145, 2.131, 2.12, 2.11, 2.101, 2.093, 2.086, 2.08, 2.074, 2.069, 2.064, 2.06, 2.056, 2.052,
   2.048, 2.045, 2.042,
 ];
-function interval(groups, mean, denom) {
+export function interval(groups, mean, denom) {
   const n = groups.length;
   if (n < 2) return null;
   const residuals = groups.reduce((sum, [score, weight]) => sum + (score - mean * weight) ** 2, 0);

@@ -23,6 +23,8 @@ import { tmpdir } from 'node:os';
 
 test('V1.5 arms are opt-in only and cannot replace a room or simulator strategy', () => {
   const before = strategies.get('AI_V1_4_2');
+  const released = getRoomBot('1.5');
+  assert.ok(released);
   assert.equal(strategies.has('AI_V1_5_M'), false);
   assert.throws(() => registerV15('A', yuque142Turns()));
   assert.throws(() => registerV15('M', {}));
@@ -30,7 +32,7 @@ test('V1.5 arms are opt-in only and cannot replace a room or simulator strategy'
   assert.equal(name, 'AI_V1_5_M');
   assert.equal(strategies.get(name).version, '1.5-dev-M');
   assert.equal(getRoomBot('1.5-dev-M'), undefined);
-  assert.equal(getRoomBot('1.5'), undefined);
+  assert.equal(getRoomBot('1.5'), released);
   assert.throws(() => registerV15('M', yuque142Turns()));
   assert.equal(strategies.get('AI_V1_4_2'), before);
 });
