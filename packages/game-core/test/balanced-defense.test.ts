@@ -83,7 +83,7 @@ describe('AI_V1_3_1 locked third mouth', () => {
     expect(bot && 'turns' in bot && bot.turns.reaction).toBe(balancedTurns.reaction);
     expect(bot && 'turns' in bot && bot.turns.discard).toBe(balancedTurns.discard);
     expect(bot && 'turns' in bot && bot.turns.diHu).toBe(decideV12DiHu);
-    expect(roomBotOptions()).toEqual([{ version: '1.5', name: '雨雀' }]);
+    expect(roomBotOptions()).toEqual([{ version: '2.0', name: '雨雀' }]);
   });
   it('keeps the actual offensive discard when the only lower risk discard breaks a legal live wait', () => {
     const g = game(ready);

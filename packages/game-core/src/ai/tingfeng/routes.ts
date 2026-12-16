@@ -159,13 +159,18 @@ export function routePeng(o: PengObservation) {
   };
 }
 
-function analyze(o: AiObservation, reuseProfiles = true, route = chooseRoute(o)) {
+function analyze(
+  o: AiObservation,
+  reuseProfiles = true,
+  route = chooseRoute(o),
+  selectRoute = chooseRoute,
+) {
   const rows = expectationStrategy.analyze(o, reuseProfiles);
   const candidates = rows.map((row) => {
     const hand = without(o, row.tileId);
     const target = distance(hand, route);
     const counts = countFaces(hand.hand);
-    const standingRoute = mayPeng(hand, route) ? chooseRoute(hand) : route;
+    const standingRoute = mayPeng(hand, route) ? selectRoute(hand) : route;
     const outs = o.knownCounts.flatMap((known, index) => {
       if (known === 4 || !(target.improving & (1 << index))) return [];
       let weight = 1;

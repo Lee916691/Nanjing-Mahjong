@@ -16,6 +16,9 @@ import {
   decideV13Discard,
 } from '../src/ai/defense.js';
 import { decideV12Reaction, decideV12Discard } from '../src/ai/kong.js';
+import { yuque151Turns } from '../src/ai/yuque-151.js';
+import { plainStrategy } from '../src/ai/tingfeng/pace.js';
+import { yuque15Turns } from '../src/ai/offense.js';
 import { faceIndex } from '../src/ai/shanten.js';
 
 const deck = createNanjingMahjongDeck();
@@ -391,4 +394,91 @@ it('an unavoidable wind three-pure hu carries the forced pure-global payment', (
   );
   const [target] = publicThreats(g, 0);
   expect(risk(g, 'wind-north', 3).loss).toBe(target!.pureGlobalCost);
+});
+
+describe('雨雀 V1.5.1 四人弃牌', () => {
+  function turn(shape: string, hard: number) {
+    const g = game([], [], hand(shape));
+    g.players[0] = {
+      ...g.players[0]!,
+      flowers: deck.filter((t) => t.category === 'flower').slice(0, hard),
+    };
+    g.selfDrawProvenance = {
+      playerIndex: 0,
+      source: 'wall-head',
+      tileId: g.players[0]!.hand.at(-1)!.id,
+    };
+    g.wall = deck.slice(0, 60);
+    return g;
+  }
+  it('uses ordinary pace on both sides of the gate, independently of hidden hands and wall order', () => {
+    for (const hard of [3, 4]) {
+      const g = turn('345/678/5688/3344', hard);
+      const speed = plainStrategy.choose(createAiObservation(g));
+      const result = yuque151Turns.discard(g, undefined, true);
+      expect(result).toMatchObject({ action: { tileId: speed }, analysis: { reason: 'pace' } });
+      if (hard === 4) expect(speed).toBe('tong-8-1');
+      g.players[1] = { ...g.players[1]!, hand: hand('123/123/123/1134') };
+      g.wall.reverse();
+      expect(yuque151Turns.discard(g).action).toEqual(result.action);
+    }
+  });
+  it('does not feed a visible global rack even if the speed policy prefers it', () => {
+    const g = turn('345/678/5688/3344', 4);
+    g.globalRacks = { 1: { active: true, tile: tile('tong-9'), wait: tile('wan-2') } };
+    const decision = yuque151Turns.discard(g, undefined, true);
+    expect(decision.analysis).toMatchObject({
+      reason: 'defense',
+      defense: { baseline: 'tong-8-1', risk: { hard: 0 } },
+    });
+    g.globalRacks[1]!.wait = tile('tiao-2');
+    expect(yuque151Turns.discard(g).action).toEqual(decision.action);
+  });
+  it('defends the speed plan before the claim and plays the approved tile exactly once', () => {
+    const discard = tile('wan-1', 4);
+    const g = game([], [], [discard]);
+    const h = hand('11/34567/123/224');
+    const flowers = deck.filter((t) => t.category === 'flower').slice(0, 4);
+    g.players[1] = { ...g.players[1]!, hand: h, flowers };
+    g.wall = deck
+      .filter(
+        (t) =>
+          t !== discard && !h.some((x) => x.id === t.id) && !flowers.some((x) => x.id === t.id),
+      )
+      .slice(0, 60);
+    const offered = applyAction(g, { type: 'DISCARD_TILE', tileId: discard.id });
+    const fast = yuque151Turns.reaction(offered, 1, undefined, true);
+    expect(fast.analysis).toMatchObject({ reason: expect.stringMatching(/^pace:/) });
+    expect(fast.plan?.tileId).toBe('wind-north-1');
+    offered.globalRacks = { 2: { active: true, tile: tile('wind-east'), wait: tile('tong-7') } };
+    const guarded = yuque151Turns.reaction(offered, 1, undefined, true);
+    expect(guarded.action).toEqual(fast.action);
+    expect(guarded.plan?.tileId).toBeDefined();
+    expect(guarded.plan?.tileId).not.toMatch(/^wind-/);
+    expect(guarded.analysis).toMatchObject({
+      defense: { baseline: fast.plan!.tileId, risk: { hard: 0 } },
+    });
+    let response = applyAction(offered, guarded.action);
+    while (response.pendingAction.type === 'reaction')
+      response = applyAction(response, {
+        type: 'SUBMIT_REACTION',
+        playerIndex: response.pendingAction.playerIndex!,
+        responseType: 'pass',
+      });
+    const after = applyAction(response, { type: 'RESOLVE_REACTION_WINDOW' });
+    const submitted = yuque151Turns.discard(after, undefined, true, guarded.plan);
+    expect(submitted.action).toEqual({ type: 'DISCARD_TILE', tileId: guarded.plan!.tileId });
+    expect(applyAction(after, submitted.action).lastDiscard?.tileId).toBe(guarded.plan!.tileId);
+  });
+  it('keeps the room policy for live waits and replacement draws', () => {
+    const ready = turn('123459/123/123/11', 4);
+    const replacement = turn('345/678/5688/3344', 4);
+    replacement.selfDrawProvenance = {
+      ...replacement.selfDrawProvenance!,
+      source: 'flower-replacement',
+      formedFlowerKongDuringReplacement: false,
+    };
+    for (const g of [ready, replacement])
+      expect(yuque151Turns.discard(g).action).toEqual(yuque15Turns().discard(g).action);
+  });
 });

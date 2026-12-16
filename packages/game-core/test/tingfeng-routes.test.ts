@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createNanjingMahjongDeck } from '../src/index.js';
 import { countFaces, faceIndex } from '../src/ai/shanten.js';
-import { paceStrategy, pacePeng, estimatePace } from '../src/ai/tingfeng/pace.js';
+import { expectationStrategy } from '../src/ai/tingfeng-expectation.js';
+import {
+  plainPace,
+  plainStrategy,
+  paceStrategy,
+  pacePeng,
+  estimatePace,
+} from '../src/ai/tingfeng/pace.js';
 import { chooseRoute, routePeng, routeStrategy } from '../src/ai/tingfeng/routes.js';
 import type { AiObservation } from '../src/ai/observation.js';
 
@@ -234,5 +241,25 @@ describe('听风 V1.4.1 可碰进张', () => {
       );
       expect(paceStrategy.choose(o)).toBe(best.tileId);
     }
+  });
+});
+
+describe('听风平胡提速复建', () => {
+  it('does not select a big route even when the full policy prefers it', () => {
+    const o = observe('11234567/15/7/223', 4);
+    expect(chooseRoute(o).kind).toBe('one-suit');
+    expect(plainPace(o).every((r) => r.route.kind === 'ordinary')).toBe(true);
+    const closed = observe('11234567/15/7/223', 3);
+    expect(plainStrategy.choose(closed)).toBe(expectationStrategy.choose(closed));
+  });
+  it('uses the four-flower gate and compares both continuations even after receiving an offer', () => {
+    for (const hard of [3, 4]) {
+      const o = offer(observe('11/34567/123/224', hard), 0);
+      const result = plainStrategy.peng(o);
+      expect(result.chosen).toBe(hard === 4 ? 'peng' : 'pass');
+      if (hard === 4) expect(o.hand.some((t) => t.id === result.plannedDiscard)).toBe(true);
+    }
+    expect(plainStrategy.peng(offer(observe('444569/2223445//', 4), 12)).chosen).toBe('pass');
+    expect(plainStrategy.peng(offer(observe('11/345678/123/22', 4), 0)).chosen).toBe('pass');
   });
 });

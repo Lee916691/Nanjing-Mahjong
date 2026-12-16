@@ -269,6 +269,7 @@ async function main() {
       ].map((k) => [k, { type: 'string' }]),
       ...[
         'rotate-seats',
+        'first-hand',
         'debug',
         'resume',
         'help',
@@ -283,7 +284,7 @@ async function main() {
   });
   if (o.help) {
     console.log(
-      'npm run ai:benchmark -- [--matches N | --hands N] [--seed UINT32] [--rotate-seats] [--start INDEX] [--candidate AI --baseline AI | --seats AI,AI,AI,AI] [--out FILE.json] [--resume] [--debug] [--step-limit N] [--evaluation --min-seeds N --jobs N] [--all-seats] [--kong-metrics]',
+      'npm run ai:benchmark -- [--matches N | --hands N] [--seed UINT32] [--rotate-seats] [--start INDEX] [--candidate AI --baseline AI | --seats AI,AI,AI,AI] [--out FILE.json] [--resume] [--debug] [--step-limit N] [--evaluation --min-seeds N --jobs N] [--first-hand] [--all-seats] [--kong-metrics]',
     );
     console.log(
       'AI: ' +
@@ -341,6 +342,10 @@ async function main() {
       (!candidate.startsWith('AI_V1_4_') && !candidate.startsWith('AI_OFFENSE_')))
   )
     throw Error('Invalid attack holdout block configuration');
+  if (o['first-hand'] && (!o.evaluation || !o.matches || !rotate || layout || schedule || minimum))
+    throw Error(
+      '--first-hand requires --evaluation --matches N --rotate-seats and a normal two-policy layout',
+    );
   const block = layouts?.length ?? 4;
   if (
     (o['defense-metrics'] || minimum || jobs > 1 || layouts || o['kong-metrics']) &&
@@ -367,6 +372,7 @@ async function main() {
   mkdirSync(dirname(out), { recursive: true });
   const config = {
     schema: 1,
+    ...(o['first-hand'] && { firstHandOnly: true }),
     ...(schedule && { schedule }),
     ...(o['attack-schedule'] && { attackSchedule: true }),
     ...(o['attack-holdout'] && { attackHoldout: true }),
@@ -454,6 +460,7 @@ async function main() {
             stepLimit,
             debug: o.debug,
             evaluation: o.evaluation,
+            firstHandOnly: config.firstHandOnly,
             kongMetrics: o['kong-metrics'],
             defenseMetrics: o['defense-metrics'],
             paired: layouts && (block === 24 ? layout : layout.slice(0, 2)),

@@ -8,7 +8,13 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { assignment, simulate, strategies } from './ai-simulation.mjs';
 import { allSeatAssignments, summarize, attackBatchSize } from './ai-benchmark.mjs';
-import { practiceStrategy, getRoomBot } from '@nanjing-mahjong/game-core';
+import { yuque151Turns } from '../packages/game-core/dist/ai/yuque-151.js';
+import {
+  practiceStrategy,
+  getRoomBot,
+  defaultRoomBotVersion,
+  roomBotOptions,
+} from '@nanjing-mahjong/game-core';
 
 test('the production strategy and headless seats use the same policy; seat cycle is balanced', () => {
   assert.equal(strategies.get('AI_V1_0_1'), practiceStrategy);
@@ -529,4 +535,75 @@ test('Tingfeng V1.4.1 uses separate draw and peng estimates offline', () => {
     0,
   );
   assert.ok(rated > 0 && plans > 0);
+});
+
+test('first-hand evaluation settles exactly the first wall and cannot be confused with a match', () => {
+  const seats = assignment('TINGFENG_PLAIN', 'AI_V1_5', 0, true);
+  assert.equal(strategies.get(seats[0]).version, 'tingfeng-plain');
+  assert.equal(getRoomBot('tingfeng-plain'), undefined);
+  const options = { seed: 12160001, seats, evaluation: true };
+  const first = simulate({ ...options, firstHandOnly: true });
+  assert.equal(first.error, undefined);
+  assert.equal(first.hands, 1);
+  assert.equal(first.wallSeeds.length, 1);
+  assert.deepEqual(first.fallbackEvents, []);
+  let firstNet;
+  const full = simulate({
+    ...options,
+    handAudit: {
+      start() {},
+      end(_end, net) {
+        firstNet ??= net;
+      },
+    },
+  });
+  assert.equal(full.error, undefined);
+  assert.ok(full.hands >= 16);
+  assert.equal(first.wallSeeds[0], full.wallSeeds[0]);
+  assert.equal(first.dealerIndex, full.dealerIndex);
+  assert.deepEqual(
+    first.stats.map((s) => s.net),
+    firstNet,
+  );
+  const rejected = spawnSync(
+    process.execPath,
+    ['scripts/ai-benchmark.mjs', '--first-hand', '--matches', '4'],
+    { encoding: 'utf8' },
+  );
+  assert.notEqual(rejected.status, 0);
+  assert.match(rejected.stderr, /--first-hand requires/);
+});
+
+test('Yuque 2.0 shares the tested candidate policy in rooms and matches its replay', () => {
+  const candidate = 'AI_V1_5_1';
+  const release = 'AI_V2_0';
+  assert.equal(strategies.get(candidate).version, '1.5.1-dev');
+  assert.equal(strategies.get(release)?.version, '2.0');
+  assert.equal(defaultRoomBotVersion, '2.0');
+  assert.deepEqual(roomBotOptions(), [{ version: '2.0', name: '雨雀' }]);
+  assert.strictEqual(getRoomBot('2.0')?.turns, yuque151Turns);
+  assert.notStrictEqual(getRoomBot('1.5')?.turns, yuque151Turns);
+  assert.equal(getRoomBot('1.5.1-dev'), undefined);
+  assert.equal(getRoomBot('1.5.1'), undefined);
+  assert.ok(getRoomBot('1.5'));
+  const play = (name, debug) => {
+    const actions = [];
+    const r = simulate({
+      seed: 12160003,
+      seats: assignment('TINGFENG_PLAIN', name, 1, true),
+      evaluation: true,
+      firstHandOnly: true,
+      debug,
+      auditStep: (_i, action) => actions.push(action),
+    });
+    assert.equal(r.error, undefined);
+    assert.deepEqual(r.fallbackEvents, []);
+    assert.equal(
+      r.stats.reduce((n, s) => n + s.net, 0),
+      0,
+    );
+    return { actions, net: r.stats.map((s) => s.net) };
+  };
+  assert.deepEqual(play(candidate, true), play(candidate, false));
+  assert.deepEqual(play(release, true), play(candidate, false));
 });

@@ -52,7 +52,13 @@ export function createTingfengTurns(strategy: DiscardStrategy) {
     reaction(game: GameState, playerIndex: number) {
       return decideReactionTurn(game, strategy, playerIndex);
     },
-    discard(game: GameState, random = Math.random, debug = false) {
+    discard(
+      game: GameState,
+      random = Math.random,
+      debug = false,
+      plan?: Parameters<typeof decideDiscardTurn>[4],
+    ) {
+      if (plan && strategy.peng) return decideDiscardTurn(game, strategy, random, debug, plan);
       const playerIndex = game.currentPlayerIndex;
       if (getAvailableSelfDrawHu(game, playerIndex))
         return decideBot(strategy, { type: 'self-draw', playerIndex });

@@ -16,7 +16,12 @@ import {
 import { legacyDiscard } from '../packages/game-core/dist/ai/legacy.js';
 import { chooseDiscard as v1 } from '../packages/game-core/dist/ai/discard-v1.js';
 import { standingShape } from '../packages/game-core/dist/ai/discard.js';
-import { paceStrategy, paceTurns } from '../packages/game-core/dist/ai/tingfeng/pace.js';
+import {
+  paceStrategy,
+  paceTurns,
+  plainStrategy,
+  plainTurns,
+} from '../packages/game-core/dist/ai/tingfeng/pace.js';
 import { routeStrategy, routeTurns } from '../packages/game-core/dist/ai/tingfeng/routes.js';
 import { pengStrategy } from '../packages/game-core/dist/ai/peng.js';
 import {
@@ -49,6 +54,11 @@ import {
 
 import { balancedStrategy, balancedTurns } from '../packages/game-core/dist/ai/balanced-defense.js';
 import { faceIndex } from '../packages/game-core/dist/ai/shanten.js';
+import {
+  yuque151Strategy,
+  yuque151Turns,
+  yuque20Version,
+} from '../packages/game-core/dist/ai/yuque-151.js';
 import { attackTurns } from '../packages/game-core/dist/ai/attack-turns.js';
 import {
   offenseTurns,
@@ -57,6 +67,7 @@ import {
   yuque15Turns,
   yuque15Version,
 } from '../packages/game-core/dist/ai/offense.js';
+const release20 = { ...yuque151Strategy, name: 'AI_V2_0', version: yuque20Version };
 const kongTurns = new Map([
   [tingfengStrategy, tingfengTurns],
   [speedStrategy, speedTurns],
@@ -65,6 +76,9 @@ const kongTurns = new Map([
   [expectationStrategy, expectationTurns],
   [routeStrategy, routeTurns],
   [paceStrategy, paceTurns],
+  [plainStrategy, plainTurns],
+  [yuque151Strategy, yuque151Turns],
+  [release20, yuque151Turns],
   [kongStrategy, { reaction: decideV12Reaction, discard: decideV12Discard }],
   [defenseStrategy, { reaction: decideV13Reaction, discard: decideV13Discard }],
   [balancedStrategy, balancedTurns],
@@ -90,6 +104,9 @@ register(noRetreatStrategy);
 register(expectationStrategy);
 register(routeStrategy);
 register(paceStrategy);
+register(plainStrategy);
+register(yuque151Strategy);
+register(release20);
 register(pengStrategy);
 register(kongStrategy);
 register(defenseStrategy);
@@ -311,6 +328,7 @@ export function simulate({
   seats,
   stepLimit = 3000,
   handLimit = 512,
+  firstHandOnly = false,
   debug,
   onTrace,
   attackProbe,
@@ -974,6 +992,7 @@ export function simulate({
       ledger?.finish();
       if (pairSeats) pairedHands.push(pairSeats.map((i) => transferNet[i]));
       if (stats.reduce((s, x) => s + x.net, 0) !== 0) throw Error('Score conservation');
+      if (firstHandOnly) break;
       if (match.status !== 'completed') match = prepareNextHand(match);
     }
     return {

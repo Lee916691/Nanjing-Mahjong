@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createGame, createAiObservation, getRoomBot } from '../src/index.js';
 import { evaluateDiscards } from '../src/ai/discard.js';
 import { offenseTurns, yuque142Turns } from '../src/ai/offense.js';
+import { yuque151Turns } from '../src/ai/yuque-151.js';
 import { minimal } from '../src/ai/v15/b.js';
 import { routeCandidates, withinLookaheadBudget } from '../src/ai/offense-143.js';
 
@@ -74,6 +75,10 @@ describe('V1.4.3 one-away candidate admission', () => {
     expect(g.wall).toHaveLength(39);
     expect(original.discard(g, random).action).toMatchObject({ tileId: 'tiao-7-1' });
     const result = candidate.discard(g, random, true);
+    expect(yuque151Turns.discard(g, random, true)).toMatchObject({
+      action: result.action,
+      analysis: { reason: 'route' },
+    });
     expect(result.action).toEqual({ type: 'DISCARD_TILE', tileId: 'tong-4-1' });
     expect(result.analysis).toMatchObject({
       initial: 'tiao-3-1',
@@ -100,6 +105,7 @@ describe('V1.4.3 one-away candidate admission', () => {
     g.players[0] = { ...other, hand: hidden.slice(0, 13) };
     g.wall = [...hidden.slice(13), ...other.hand, ...g.wall.filter((t) => t.category === 'flower')];
     expect(candidate.discard(g, random, true)).toEqual(result);
+    expect(yuque151Turns.discard(g, random).action).toEqual(result.action);
     const released = getRoomBot('1.5');
     if (!released || !('turns' in released)) throw Error('Missing V1.5 room policy');
     expect(released.turns.discard(g, random, true)).toEqual(result);
@@ -221,6 +227,9 @@ describe('V1.4.3 one-away candidate admission', () => {
       claimedTileId: g.players[1]!.melds[2]!.tiles[2]!.id,
       tileId: g.players[1]!.hand[0]!.id,
     };
+    expect(yuque151Turns.discard(g, random, false, plan)).toEqual(
+      candidate.discard(g, random, false, plan),
+    );
     expect(candidate.discard(g, random, false, plan)).toEqual(
       original.discard(g, random, false, plan),
     );

@@ -222,9 +222,10 @@ export function defenseTurns(
   defend: (
     ...args: [...Parameters<typeof defendDiscard>, observe?: ObserveDefense]
   ) => ReturnType<typeof defendDiscard>,
+  react = decideV12Reaction,
 ): DefenseTurns {
   const reaction: DefenseTurns['reaction'] = (game, seat, random, debug, observe) => {
-    const decision = decideV12Reaction(game, seat, random, debug);
+    const decision = react(game, seat, random, debug);
     if (!decision.plan) return decision;
     const threats = publicThreats(game, seat);
     if (!threats.length) return decision;

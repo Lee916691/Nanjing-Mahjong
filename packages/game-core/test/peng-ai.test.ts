@@ -10,6 +10,7 @@ import {
   practiceStrategy,
 } from '../src/index.js';
 import { flowerChance, analyzePeng, pengStrategy } from '../src/ai/peng.js';
+import { yuque151Strategy } from '../src/ai/yuque-151.js';
 import { targetRoutes } from '../src/ai/peng-routes.js';
 import { countFaces, faceIndex } from '../src/ai/shanten.js';
 import type { Meld } from '../src/meld.js';
@@ -403,5 +404,31 @@ describe('internal V1.1 peng', () => {
         active ? { threeMouthResolution: { payerPlayerIndex: 0 } } : { packageKind: 'three-pure' },
       );
     }
+  });
+});
+
+describe('雨雀 V1.5.1 碰牌', () => {
+  it('keeps Yuque terminal and big-hand plans rather than applying the ordinary flower gate', () => {
+    const terminal = example('1169///', 0, 3, [meld(5), meld(6, 2), meld(7, 3)]);
+    expect(yuque151Strategy.peng(terminal)).toMatchObject({
+      chosen: 'peng',
+      plannedDiscard: undefined,
+    });
+    const big = example('1155788', 0, 2, [meld(5), meld(8, 2)]);
+    const old = analyzePeng(big);
+    expect(old.chosen).toBe('peng');
+    expect(yuque151Strategy.peng(big)).toMatchObject({
+      chosen: old.chosen,
+      plannedDiscard: old.plannedDiscard,
+    });
+  });
+  it('requires four flowers and a speed gain on a plain hand', () => {
+    for (const hard of [3, 4]) {
+      const offer = example('11/34567/123/224', 0, hard);
+      const reply = yuque151Strategy.peng(offer);
+      expect(reply.chosen).toBe(hard === 4 ? 'peng' : 'pass');
+      if (hard === 4) expect(reply.plannedDiscard).toBe('wind-north-1');
+    }
+    expect(yuque151Strategy.peng(example('444569/2223445//', 12)).chosen).toBe('pass');
   });
 });

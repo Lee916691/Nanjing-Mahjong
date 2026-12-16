@@ -3,6 +3,8 @@ import { naturalWaits, standingShape } from '../discard.js';
 import type { AiObservation, PengObservation } from '../observation.js';
 import { projectOrdinaryDraw } from '../peng.js';
 import { countFaces, createHandEvaluator, faceIndex } from '../shanten.js';
+import { createTingfengTurns } from '../tingfeng.js';
+import { expectationStrategy } from '../tingfeng-expectation.js';
 import type { DiscardStrategy } from '../strategy.js';
 import {
   afterPeng,
@@ -58,7 +60,12 @@ function poolSize(o: AiObservation) {
 
 // A goal of zero includes the wait after tenpai. For more distant hands
 // compare two advances, using exactly the same end point for pass and peng.
-function forecast(route: Route, goal: number, reuseProfiles: boolean) {
+function forecast(
+  route: Route,
+  goal: number,
+  reuseProfiles: boolean,
+  selectRoute: typeof chooseRoute,
+) {
   const evaluators = new Map<AiObservation['melds'], ReturnType<typeof createHandEvaluator>>();
   function shapeOf(o: AiObservation, counts: number[]) {
     let evaluate = evaluators.get(o.melds);
@@ -81,7 +88,7 @@ function forecast(route: Route, goal: number, reuseProfiles: boolean) {
     const pool = poolSize(o);
     const counts = countFaces(o.hand);
     const mayCall = mayPeng(o, route);
-    const current = mayCall ? chooseRoute(o) : route;
+    const current = mayCall ? selectRoute(o) : route;
     const branches: Branch[] = [];
     let hasPeng = false;
 
@@ -159,8 +166,8 @@ function forecast(route: Route, goal: number, reuseProfiles: boolean) {
   return visit;
 }
 
-function analyze(o: AiObservation, reuseProfiles = true) {
-  const rows = routeStrategy.analyze(o, reuseProfiles);
+function analyze(o: AiObservation, reuseProfiles = true, selectRoute = chooseRoute) {
+  const rows = routeStrategy.analyze(o, reuseProfiles, selectRoute(o), selectRoute);
   const first = rows[0];
   const minimum = first?.targetShanten ?? 0;
   const search =
@@ -169,7 +176,7 @@ function analyze(o: AiObservation, reuseProfiles = true) {
     minimum > 0 &&
     Number.isFinite(minimum) &&
     (minimum === 1 || mayPeng(o, first.route))
-      ? forecast(first.route, Math.max(0, minimum - 2), reuseProfiles)
+      ? forecast(first.route, Math.max(0, minimum - 2), reuseProfiles, selectRoute)
       : null;
   const rated = rows.map((row) => {
     let pace: Pace | null = null;
@@ -189,18 +196,18 @@ function analyze(o: AiObservation, reuseProfiles = true) {
     .sort((a, b) => b.priorities[0]! - a.priorities[0]! || b.priorities[1]! - a.priorities[1]!);
 }
 
-export function pacePeng(o: PengObservation) {
+export function pacePeng(o: PengObservation, selectRoute = chooseRoute) {
   const knownCounts = o.knownCounts.slice();
   knownCounts[faceIndex(o.tile)]!--;
   const prior = { ...o, knownCounts };
-  const route = chooseRoute(prior);
+  const route = selectRoute(prior);
   const before = distance(prior, route).shanten;
   const result = standingShape(o).legalUnknown ? undefined : checkClaim(o, route, before);
   const pass = { chosen: 'pass' as const, route, before, plannedDiscard: undefined };
   if (!result) return { ...pass, reason: '保听或没有符合目标的进向碰' };
   if (result.terminal) return { ...pass, chosen: 'peng' as const, reason: '三清直接结算' };
   const goal = Math.max(0, before - 2);
-  const search = forecast(route, goal, true);
+  const search = forecast(route, goal, true, selectRoute);
   const remaining = distance(o, route);
   const passTurns = Number.isFinite(remaining.shanten) ? search(o, remaining).total : null;
   let best = Infinity,
@@ -245,3 +252,30 @@ export const paceStrategy = {
   },
 } satisfies DiscardStrategy;
 export const paceTurns = createRouteTurns(paceStrategy);
+
+// The plain experiment uses the same route in every hypothetical branch, not
+// just at the root. Natural wins (including seven pairs) still use the referee.
+const ordinary = (): Route => ({ kind: 'ordinary' });
+export function plainPace(o: AiObservation, reuseProfiles = true) {
+  return analyze(o, reuseProfiles, ordinary);
+}
+function analyzePlain(o: AiObservation, reuseProfiles = true) {
+  if (o.flowers.length >= 4) return plainPace(o, reuseProfiles);
+  // Align the diagnostic tie-breaks with the five unused pace/route labels.
+  return expectationStrategy
+    .analyze(o, reuseProfiles)
+    .map((row) => ({ ...row, priorities: [0, 0, 0, 0, 0, ...row.priorities] }));
+}
+export const plainStrategy = {
+  ...paceStrategy,
+  name: 'TINGFENG_PLAIN',
+  version: 'tingfeng-plain',
+  analyze: analyzePlain,
+  choose(o: AiObservation) {
+    const best = analyzePlain(o)[0];
+    if (!best) throw Error('No legal discard');
+    return best.tileId;
+  },
+  peng: (o: PengObservation) => pacePeng(o, ordinary),
+} satisfies DiscardStrategy;
+export const plainTurns = createTingfengTurns(plainStrategy);
