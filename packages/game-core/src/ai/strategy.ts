@@ -16,6 +16,8 @@ export interface DiscardStrategy {
   version: string;
   choose: (observation: AiObservation, random: () => number) => OrdinaryHandTile['id'];
   analyze?: typeof evaluateDiscards;
+  priorityLabels?: readonly string[];
+  reactionPriority?: readonly ReactionResponseType[];
   peng?: (observation: PengObservation) => PengChoice;
 }
 
@@ -37,7 +39,7 @@ export type BotOptions =
   | { type: 'self-draw'; playerIndex: number }
   | { type: 'discard'; observation: AiObservation };
 
-interface BotDecision {
+export interface BotDecision {
   action: Extract<
     GameAction,
     { type: 'SUBMIT_REACTION' | 'SUBMIT_DI_HU_DECISION' | 'DECLARE_SELF_DRAW_HU' | 'DISCARD_TILE' }
@@ -72,9 +74,8 @@ export function decideBot(
   let action: GameAction;
   let analysis;
   if (options.type === 'reaction') {
-    let responseType = (['hu', 'ming-gang', 'peng', 'pass'] as const).find((t) =>
-      options.responses.includes(t),
-    );
+    const priority = strategy.reactionPriority ?? (['hu', 'ming-gang', 'peng', 'pass'] as const);
+    let responseType = priority.find((t) => options.responses.includes(t));
     if (!responseType) throw new Error('No legal reaction');
     if (responseType === 'peng' && options.responses.includes('pass') && strategy.peng) {
       if (!options.observation) throw Error('Missing peng observation');
@@ -107,7 +108,7 @@ export function decideBot(
     if (!o.legalDiscards.some((t) => t.id === tileId)) throw new Error('Illegal AI discard');
     action = { type: 'DISCARD_TILE', tileId };
     if (candidates) {
-      const labels = [
+      const labels = strategy.priorityLabels ?? [
         '综合向听更低',
         '可合法胡牌的未知实体更多',
         '结构有效实体更多',

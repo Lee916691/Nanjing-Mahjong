@@ -16,7 +16,21 @@ import {
 import { legacyDiscard } from '../packages/game-core/dist/ai/legacy.js';
 import { chooseDiscard as v1 } from '../packages/game-core/dist/ai/discard-v1.js';
 import { standingShape } from '../packages/game-core/dist/ai/discard.js';
+import { paceStrategy, paceTurns } from '../packages/game-core/dist/ai/tingfeng/pace.js';
+import { routeStrategy, routeTurns } from '../packages/game-core/dist/ai/tingfeng/routes.js';
 import { pengStrategy } from '../packages/game-core/dist/ai/peng.js';
+import {
+  expectationStrategy,
+  expectationTurns,
+} from '../packages/game-core/dist/ai/tingfeng-expectation.js';
+import {
+  noRetreatStrategy,
+  noRetreatTurns,
+  searchStrategy,
+  searchTurns,
+} from '../packages/game-core/dist/ai/tingfeng-search.js';
+import { speedStrategy, speedTurns } from '../packages/game-core/dist/ai/tingfeng-speed.js';
+import { tingfengStrategy, tingfengTurns } from '../packages/game-core/dist/ai/tingfeng.js';
 
 import {
   kongStrategy,
@@ -44,6 +58,13 @@ import {
   yuque15Version,
 } from '../packages/game-core/dist/ai/offense.js';
 const kongTurns = new Map([
+  [tingfengStrategy, tingfengTurns],
+  [speedStrategy, speedTurns],
+  [searchStrategy, searchTurns],
+  [noRetreatStrategy, noRetreatTurns],
+  [expectationStrategy, expectationTurns],
+  [routeStrategy, routeTurns],
+  [paceStrategy, paceTurns],
   [kongStrategy, { reaction: decideV12Reaction, discard: decideV12Discard }],
   [defenseStrategy, { reaction: decideV13Reaction, discard: decideV13Discard }],
   [balancedStrategy, balancedTurns],
@@ -62,6 +83,13 @@ register({
 });
 register({ name: 'AI_V1_0', version: '1.0', choose: v1 });
 register(practiceStrategy);
+register(tingfengStrategy);
+register(speedStrategy);
+register(searchStrategy);
+register(noRetreatStrategy);
+register(expectationStrategy);
+register(routeStrategy);
+register(paceStrategy);
 register(pengStrategy);
 register(kongStrategy);
 register(defenseStrategy);
@@ -163,7 +191,7 @@ function pengOpportunity(game, w, seat, response, analysis, stats) {
     `melds/${player.melds.length ? 'existing' : 'first'}`,
   ];
   for (const key of keys) pengMetrics(stats, key, response === 'pass' ? 'pass' : 'requested');
-  if (analysis) {
+  if (analysis?.pass && analysis.pengValue !== undefined) {
     const gap = analysis.pengValue - analysis.pass.value;
     const bucket = [-25, -10, -5, -1, 0, 1, 5, 10, 25].find((b) => gap < b) ?? '25+';
     pengMetrics(stats, `gap/${response}`, bucket);
@@ -645,7 +673,7 @@ export function simulate({
               time = performance.now();
             const kongPolicy = usesKongs(policies[s]);
             const { action } = kongPolicy
-              ? decideV12DiHu(game, s)
+              ? (kongTurns.get(policies[s]).diHu ?? decideV12DiHu)(game, s)
               : decideBot(policies[s], { type: 'di-hu', playerIndex: s }, policyRandom[s]);
             if (kongPolicy && debug && onTrace)
               onTrace({ seed, hand: match.currentHandIndex, step: handSteps, seat: s, action });

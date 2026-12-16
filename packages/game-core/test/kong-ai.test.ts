@@ -14,6 +14,12 @@ import {
 } from '../src/index.js';
 import type { GameAction, GameState, MahjongTile, Meld, OrdinaryHandTile } from '../src/index.js';
 import { decideV12DiHu, decideV12Discard, decideV12Reaction } from '../src/ai/kong.js';
+import { createAiObservation } from '../src/ai/observation.js';
+import { chooseRoute, routeTurns } from '../src/ai/tingfeng/routes.js';
+import { expectationTurns } from '../src/ai/tingfeng-expectation.js';
+import { noRetreatTurns, searchTurns } from '../src/ai/tingfeng-search.js';
+import { speedTurns } from '../src/ai/tingfeng-speed.js';
+import { tingfengTurns } from '../src/ai/tingfeng.js';
 
 const deck = createNanjingMahjongDeck();
 const tile = (id: string) => deck.find((t) => t.id === id)!;
@@ -156,6 +162,92 @@ function upgrade(wall: number) {
   };
   return game;
 }
+
+describe.each([
+  ['V1.0', tingfengTurns],
+  ['V1.1', speedTurns],
+  ['V1.2', searchTurns],
+  ['V1.2.1', noRetreatTurns],
+  ['V1.3', expectationTurns],
+] as const)('听风 %s 门清', (_version, turns) => {
+  it('passes a peng but takes a legal direct kong and retains a zero-flower win', () => {
+    const pair = reaction('11/12345/123/112');
+    expect(ownResponses(pair)).toEqual(['pass', 'peng']);
+    expect(turns.reaction(pair, 1).action).toMatchObject({ responseType: 'pass' });
+    const triple = setTail(reaction('111/12345/123/11'), ordinary('tiao-6-1'));
+    const claim = turns.reaction(triple, 1).action;
+    expect(claim).toMatchObject({ responseType: 'ming-gang' });
+    const after = resolve(triple, claim);
+    expect(after.players[1]!.flowers).toHaveLength(0);
+    expect(turns.discard(after).action.type).toBe('DECLARE_SELF_DRAW_HU');
+  });
+
+  it('takes zero-flower wins before an available kong on either turn', () => {
+    const other = reaction('11123/123/123/11');
+    expect(ownResponses(other)).toEqual(['pass', 'hu', 'peng', 'ming-gang']);
+    expect(turns.reaction(other, 1).action).toMatchObject({ responseType: 'hu' });
+    const self = turn(hand('111123/123/123/11'));
+    expect(getAvailableAnGangs(self, 0)).toEqual([wan1]);
+    expect(turns.discard(self).action.type).toBe('DECLARE_SELF_DRAW_HU');
+  });
+
+  it('takes successive legal concealed kongs even near seven pairs and stops at an empty wall', () => {
+    const tiles = hand('111122/333/4455/1');
+    const game = setTail(turn(tiles, 2), ordinary('tiao-3-4'), ordinary('tong-9-4'));
+    const first = turns.discard(game).action;
+    expect(first).toMatchObject({ type: 'DECLARE_AN_GANG', tileFace: wan1 });
+    const after = apply(game, first);
+    const second = turns.discard(after).action;
+    expect(second).toMatchObject({ type: 'DECLARE_AN_GANG', tileFace: { suit: 'tiao', rank: 3 } });
+    expect(apply(after, second).players[0]!.melds).toHaveLength(2);
+    expect(turns.discard(turn(tiles, 0)).action.type).toBe('DISCARD_TILE');
+  });
+
+  it('takes a legal upgrade if given an existing peng', () => {
+    expect(turns.discard(upgrade(8)).action).toEqual({
+      type: 'DECLARE_BU_GANG',
+      playerIndex: 0,
+      meldId: 'peng-5',
+    });
+  });
+});
+
+describe('听风 V1.4 胡杠与碰后计划', () => {
+  it('wins before claiming and preserves five pairs before a kong', () => {
+    expect(routeTurns.reaction(reaction('11123/123/123/11'), 1).action).toMatchObject({
+      responseType: 'hu',
+    });
+    expect(routeTurns.discard(turn(hand('111123/123/123/11'))).action.type).toBe(
+      'DECLARE_SELF_DRAW_HU',
+    );
+    expect(routeTurns.discard(turn(hand('111122/333/4455/1'))).action.type).toBe('DISCARD_TILE');
+    expect(routeTurns.reaction(reaction('111/3344/5566/12'), 1).action).toMatchObject({
+      responseType: 'pass',
+    });
+  });
+  it('ignores concealed opponent tiles and wall order', () => {
+    const a = turn(hand('11234567/15/7/223'));
+    const b = { ...a, wall: [...a.wall].reverse(), players: [...a.players] };
+    const hidden = a.wall.filter((t): t is OrdinaryHandTile => t.category !== 'flower');
+    a.players[1] = { ...a.players[1]!, hand: hidden.slice(0, 13) };
+    b.players[1] = { ...b.players[1]!, hand: hidden.slice(13, 26) };
+    a.wall = a.wall.filter((t) => !a.players[1]!.hand.some((h) => h.id === t.id));
+    b.wall = b.wall.filter((t) => !b.players[1]!.hand.some((h) => h.id === t.id));
+    expect(routeTurns.discard(a).action).toEqual(routeTurns.discard(b).action);
+  });
+  it('executes the exact planned discard on a successful claim', () => {
+    const game = reaction('11/8833/446/1234');
+    const claim = routeTurns.reaction(game, 1);
+    expect(claim.action).toMatchObject({ responseType: 'peng' });
+    expect(claim.plan).toBeDefined();
+    const after = resolve(game, claim.action);
+    const discard = routeTurns.discard(after, Math.random, true, claim.plan);
+    expect(discard.action).toEqual({ type: 'DISCARD_TILE', tileId: claim.plan!.tileId });
+    expect(discard).toMatchObject({ analysis: { matchesPlan: true } });
+    const next = apply(after, discard.action);
+    expect(chooseRoute(createAiObservation(next, 1)).kind).toBe('all-pungs');
+  });
+});
 
 describe('AI V1.2 authoritative choices', () => {
   it('always takes a legal self-draw even with a legal an-gang', () => {

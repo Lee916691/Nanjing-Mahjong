@@ -33,7 +33,7 @@ function pairProfile(counts: number[], blocked: number[]) {
 }
 
 const profiles = new Map<string, Distance[]>();
-export function targetRoutes(o: AiObservation) {
+export function createRouteDistance(o: AiObservation) {
   const counts = countFaces(o.hand);
   const needed = 4 - o.melds.length;
   const groups = o.melds.map((m) => Math.floor(faceIndex(m.tiles[0]!) / 9));
@@ -53,14 +53,14 @@ export function targetRoutes(o: AiObservation) {
     }
     return value;
   }
-  const targets = new Map<Target, Distance>();
-  function collect(name: Target, groupsUsed: number[], pairs = false) {
+  return (kind: 'ordinary' | 'pung' | 'pair', groupsUsed: number[], requireBoth = false) => {
+    const pairs = kind === 'pair';
     let slots = [zero];
     const last = pairs ? 7 : needed * 2 + 1;
     for (const group of groupsUsed) {
-      const part = profile(group, pairs ? 'pair' : name === 'all-pungs' ? 'pung' : 'ordinary');
+      const part = profile(group, kind);
       // Mixed requires both a numbered tile and a wind somewhere in the finished hand.
-      const minimum = name === 'mixed-one-suit' && !groups.includes(group) ? 1 : 0;
+      const minimum = requireBoth && !groups.includes(group) ? 1 : 0;
       const next = Array.from({ length: last + 1 }, unreachable);
       for (const [a, d] of slots.entries()) {
         if (!Number.isFinite(d.missing)) continue;
@@ -76,7 +76,21 @@ export function targetRoutes(o: AiObservation) {
       }
       slots = next;
     }
-    const best = slots[last]!;
+    return slots[last]!;
+  };
+}
+
+export function targetRoutes(o: AiObservation) {
+  const needed = 4 - o.melds.length;
+  const groups = o.melds.map((m) => Math.floor(faceIndex(m.tiles[0]!) / 9));
+  const distance = createRouteDistance(o);
+  const targets = new Map<Target, Distance>();
+  function collect(name: Target, groupsUsed: number[], pairs = false) {
+    const best = distance(
+      pairs ? 'pair' : name === 'all-pungs' ? 'pung' : 'ordinary',
+      groupsUsed,
+      name === 'mixed-one-suit',
+    );
     if (Number.isFinite(best.missing))
       targets.set(name, merge(targets.get(name) ?? unreachable(), best.missing, best.improving));
   }

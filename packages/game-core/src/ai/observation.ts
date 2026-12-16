@@ -19,6 +19,7 @@ export interface AiObservation {
   readonly wallCount: number;
   readonly visibleFlowers: number;
   readonly opponentHandCount: number;
+  readonly ownDiscardCount?: number;
 }
 
 export interface PengObservation extends AiObservation {
@@ -66,6 +67,7 @@ export function createAiObservation(
     flowers: player.flowers,
     allMelds,
     playerIndex,
+    ownDiscardCount: player.discardPile.length,
     dealerIndex: game.dealerIndex,
     diHuDeclaration: game.diHuDeclarations?.declarations.find((d) => d.playerIndex === playerIndex),
     knownCounts,

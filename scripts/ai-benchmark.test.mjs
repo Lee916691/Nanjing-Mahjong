@@ -18,6 +18,108 @@ test('the production strategy and headless seats use the same policy; seat cycle
   for (let i = 0; i < 8; i++)
     assert.equal(assignment('candidate', 'old', i, true).indexOf('candidate'), i % 4);
 });
+test('Tingfeng is offline only and replays a complete match with or without diagnostics', () => {
+  const name = 'TINGFENG_V1_0';
+  assert.equal(strategies.get(name).version, 'tingfeng-1.0');
+  assert.equal(getRoomBot('tingfeng-1.0'), undefined);
+  const options = { seed: 12120001, seats: assignment(name, 'AI_V1_0_1', 0, true) };
+  const run = (debug) => {
+    const actions = [];
+    const result = simulate({
+      ...options,
+      debug,
+      auditStep: (_hand, action) => actions.push(action),
+    });
+    assert.equal(result.error, undefined);
+    assert.ok(result.hands >= 16);
+    assert.ok(actions.length > 0);
+    for (const action of actions.filter((a) => a.playerIndex === 0)) {
+      if (action.type === 'SUBMIT_REACTION') assert.notEqual(action.responseType, 'peng');
+      if (action.type === 'SUBMIT_DI_HU_DECISION') assert.equal(action.decision, 'pass');
+    }
+    assert.equal(
+      result.stats.reduce((sum, s) => sum + s.net, 0),
+      0,
+    );
+    assert.equal(summarize([result]).fallbacks, 0);
+    return { actions, net: result.stats.map((s) => s.net) };
+  };
+  assert.deepEqual(run(true), run(false));
+});
+test('Tingfeng V1.1 is isolated and its simulator uses the multi-step policy', () => {
+  const name = 'TINGFENG_V1_1';
+  assert.equal(strategies.get(name).version, 'tingfeng-1.1');
+  assert.equal(getRoomBot('tingfeng-1.1'), undefined);
+  let checked = 0;
+  const result = simulate({
+    seed: 12121001,
+    seats: assignment(name, 'TINGFENG_V1_0', 0, true),
+    debug: true,
+    onTrace({ seat, action, analysis }) {
+      if (seat !== 0 || action.type !== 'DISCARD_TILE') return;
+      assert.equal(analysis.strategy, name);
+      assert.equal(analysis.candidates[0].tileId, action.tileId);
+      if (analysis.candidates[0].lookahead) checked++;
+    },
+  });
+  assert.equal(result.error, undefined);
+  assert.ok(checked > 0);
+  assert.equal(result.stats[0].peng, 0);
+  assert.equal(summarize([result]).fallbacks, 0);
+  assert.equal(
+    result.stats.reduce((total, s) => total + s.net, 0),
+    0,
+  );
+});
+for (const version of ['1.2', '1.2.1', '1.3']) {
+  test(`Tingfeng V${version} searches offline and replays identical physical tiles`, () => {
+    const name = 'TINGFENG_V' + version.replaceAll('.', '_');
+    assert.equal(strategies.get(name).version, 'tingfeng-' + version);
+    assert.equal(getRoomBot('tingfeng-' + version), undefined);
+    let scored = 0,
+      estimated = 0;
+    const run = (debug) => {
+      const actions = [];
+      const result = simulate({
+        seed: 12122900,
+        seats: assignment(name, 'TINGFENG_V1_0', 0, true),
+        debug,
+        auditStep: (_hand, action) => actions.push(action),
+        onTrace({ seat, action, analysis }) {
+          if (seat !== 0 || action.type !== 'DISCARD_TILE') return;
+          assert.equal(analysis.strategy, name);
+          assert.equal(analysis.chosen, analysis.candidates[0].tileId);
+          assert.equal(action.tileId, analysis.chosen);
+          if (version !== '1.2') {
+            const rows = analysis.candidates;
+            assert.equal(rows[0].shanten, Math.min(...rows.map((r) => r.shanten)));
+            assert.ok(rows.every((r) => !r.retreat));
+            if (version === '1.3' && rows.some((r) => r.expectation)) {
+              assert.equal(rows[0].shanten, 1);
+              assert.equal(
+                rows[0].expectation.total,
+                Math.min(...rows.map((r) => r.expectation?.total ?? Infinity)),
+              );
+              estimated++;
+            }
+          }
+          if (analysis.candidates[0].searchScore > 0) scored++;
+        },
+      });
+      assert.equal(result.error, undefined);
+      assert.equal(result.stats[0].peng, 0);
+      assert.equal(summarize([result]).fallbacks, 0);
+      assert.equal(
+        result.stats.reduce((sum, s) => sum + s.net, 0),
+        0,
+      );
+      return actions;
+    };
+    assert.deepEqual(run(true), run(false));
+    assert.ok(scored > 0);
+    if (version === '1.3') assert.ok(estimated > 0);
+  });
+}
 test('V1.4 A/B/C are distinct offline arms, never restored as room bots', () => {
   for (const arm of ['A', 'B', 'C']) {
     const p = strategies.get('AI_V1_4_' + arm);
@@ -365,4 +467,66 @@ test('released 1.4.2 replays frozen S actions and settlement', () => {
     return [hash.digest('hex'), r.steps, r.stats.map((s) => s.net)];
   };
   assert.deepEqual(run('AI_V1_4_2'), run('AI_V1_4_2_S'));
+});
+
+test('Tingfeng V1.4 makes and executes offline peng plans deterministically', () => {
+  const name = 'TINGFENG_V1_4';
+  assert.equal(strategies.get(name).version, 'tingfeng-1.4');
+  assert.equal(getRoomBot('tingfeng-1.4'), undefined);
+  let plans = 0;
+  const play = (debug) => {
+    const actions = [];
+    const result = simulate({
+      seed: 12140001,
+      seats: [name, name, name, name],
+      debug,
+      evaluation: true,
+      auditStep: (_hand, a) => actions.push(a),
+      onTrace({ action, analysis }) {
+        if (action.type !== 'DISCARD_TILE') return;
+        if (analysis.matchesPlan) plans++;
+        else assert.equal(analysis.candidates[0].tileId, action.tileId);
+      },
+    });
+    assert.equal(result.error, undefined);
+    assert.equal(result.fallbackEvents.length, 0);
+    assert.equal(
+      result.stats.reduce((n, s) => n + s.net, 0),
+      0,
+    );
+    return actions;
+  };
+  assert.deepEqual(play(true), play(false));
+  assert.ok(plans > 0);
+});
+
+test('Tingfeng V1.4.1 uses separate draw and peng estimates offline', () => {
+  const name = 'TINGFENG_V1_4_1';
+  assert.equal(strategies.get(name).version, 'tingfeng-1.4.1');
+  assert.equal(getRoomBot('tingfeng-1.4.1'), undefined);
+  let rated = 0,
+    plans = 0;
+  const result = simulate({
+    seed: 12142001,
+    seats: assignment(name, 'TINGFENG_V1_0', 0, true),
+    debug: true,
+    evaluation: true,
+    onTrace({ seat, action, analysis }) {
+      if (seat !== 0 || action.type !== 'DISCARD_TILE') return;
+      if (analysis.matchesPlan) {
+        plans++;
+        return;
+      }
+      const best = analysis.candidates[0];
+      assert.equal(best.tileId, action.tileId);
+      if (best.pace?.total > 0) rated++;
+    },
+  });
+  assert.equal(result.error, undefined);
+  assert.equal(result.fallbackEvents.length, 0);
+  assert.equal(
+    result.stats.reduce((n, s) => n + s.net, 0),
+    0,
+  );
+  assert.ok(rated > 0 && plans > 0);
 });
