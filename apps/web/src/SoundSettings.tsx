@@ -4,6 +4,7 @@ import type { SoundMode } from './table-feedback';
 const choices = [
   ['xiaoxiao', '晓晓'],
   ['xuejie', '学姐'],
+  ['pika', 'Pika'],
   ['mute', '静音'],
 ] as const;
 

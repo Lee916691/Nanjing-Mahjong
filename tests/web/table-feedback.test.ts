@@ -287,6 +287,57 @@ function audioFixture() {
 }
 
 describe('native audio queue failure and mute isolation', () => {
+  it('gives a late start its own playback time and still advances a stalled clip', async () => {
+    vi.useFakeTimers();
+    const start = Promise.withResolvers<void>();
+    const first = { play: () => start.promise, pause: vi.fn() };
+    const second = { play: vi.fn().mockResolvedValue(undefined), pause: vi.fn() };
+    const factory = vi.fn().mockReturnValueOnce(first).mockReturnValue(second);
+    const audio = createTableAudio('xiaoxiao', factory, () => true);
+    audio.activate();
+    audio.enqueue([peng, peng]);
+    vi.advanceTimersByTime(1800);
+    start.resolve();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(first.pause).not.toHaveBeenCalled();
+    expect(second.play).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(second.play).toHaveBeenCalledOnce();
+    audio.clear();
+  });
+
+  it('preloads common clips silently once per selection and replaces a failed preload', () => {
+    const clips: { src: string; play: ReturnType<typeof vi.fn>; error?: Error }[] = [];
+    vi.stubGlobal(
+      'Audio',
+      class {
+        play = vi.fn().mockResolvedValue(undefined);
+        pause = vi.fn();
+        constructor(public src: string) {
+          clips.push(this);
+        }
+      },
+    );
+    const audio = createTableAudio('mute', undefined, () => true);
+    audio.activate();
+    expect(clips).toHaveLength(0);
+    audio.setMode('xiaoxiao');
+    audio.activate();
+    expect(clips).toHaveLength(6);
+    expect(clips.every((clip) => !clip.play.mock.calls.length)).toBe(true);
+    const prepared = clips.find((clip) => clip.src === '/sounds/peng.wav')!;
+    audio.enqueue([peng]);
+    expect(prepared.play).toHaveBeenCalledOnce();
+    audio.setMode('xuejie');
+    const failed = clips.find((clip) => clip.src === '/sounds/xuejie/peng.wav')!;
+    failed.error = new Error('load failed');
+    audio.enqueue([peng]);
+    expect(failed.play).not.toHaveBeenCalled();
+    expect(clips.at(-1)?.src).toBe(failed.src);
+    expect(clips.at(-1)?.play).toHaveBeenCalledOnce();
+    audio.clear();
+  });
+
   it('silences every opening and speaks once per live flower chain across snapshots', () => {
     const { audio, media, played } = audioFixture();
     const room = roomView();
@@ -455,7 +506,7 @@ describe('native audio queue failure and mute isolation', () => {
 });
 
 describe('local-only sound preference and accessible settings', () => {
-  it('defaults to Xiaoxiao, preserves saved mute and round trips all three choices', () => {
+  it('defaults to Xiaoxiao, preserves saved mute and round trips all sound choices', () => {
     const values = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => values.get(key) ?? null,
@@ -464,7 +515,7 @@ describe('local-only sound preference and accessible settings', () => {
     expect(readSoundMode()).toBe('xiaoxiao');
     values.set('mj_sound_muted', '1');
     expect(readSoundMode()).toBe('mute');
-    for (const mode of ['xiaoxiao', 'xuejie', 'mute'] as const) {
+    for (const mode of ['xiaoxiao', 'xuejie', 'pika', 'mute'] as const) {
       saveSoundMode(mode);
       expect(readSoundMode()).toBe(mode);
       expect(values.get('mj_sound_mode')).toBe(mode);

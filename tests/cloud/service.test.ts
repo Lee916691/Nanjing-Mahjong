@@ -454,7 +454,8 @@ describe('Sites D1 room service', () => {
       expect(reviews).toBe(room.match!.completedHands.length - 1);
       expect(room.match!.cumulativeScores.reduce((sum, score) => sum + score, 0)).toBe(4000);
     },
-    30_000,
+    // A full 16-dealer-turn match with V2.0 bots can exceed 30 seconds on CI.
+    120_000,
   );
 
   it('validates mixed-room commands and resolves a race over the last open seat', async () => {

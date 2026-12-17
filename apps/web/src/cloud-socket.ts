@@ -154,6 +154,23 @@ export class CloudSocket {
       if (this.activeStream === controller) this.activeStream = undefined;
     }
   }
+  private async poll(generation: number) {
+    const started = performance.now();
+    try {
+      return await this.request('/api/poll', {});
+    } catch (error) {
+      // One dropped poll shouldn't turn the next live events into reconnect history.
+      if (
+        !(error instanceof TypeError) ||
+        !this.hasRoom ||
+        this.stopped ||
+        generation !== this.generation ||
+        performance.now() - started >= 1000
+      )
+        throw error;
+      return this.request('/api/poll', {}, 1000);
+    }
+  }
   private async cycle() {
     if (this.stopped) return;
     const generation = this.generation;
@@ -167,7 +184,9 @@ export class CloudSocket {
         }
         return;
       }
-      const reply = await this.request(this.connected ? '/api/poll' : '/api/connect', {});
+      const reply = this.connected
+        ? await this.poll(generation)
+        : await this.request('/api/connect', {});
       if (this.stopped || generation !== this.generation) return;
       if (!this.connected) {
         this.connected = true;

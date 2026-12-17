@@ -773,7 +773,7 @@
   }
   .table-menu-panel .sound-settings-options {
     position: static;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     padding: 3px 0 0;
     border: 0;
     box-shadow: none;

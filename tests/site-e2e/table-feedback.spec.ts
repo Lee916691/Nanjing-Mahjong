@@ -11,6 +11,8 @@ declare global {
   interface Window {
     feedbackTest: {
       played: string[];
+      native?: boolean;
+      ended?: string;
       targets: string[];
       reject: boolean;
       hold: boolean;
@@ -29,8 +31,15 @@ async function mount(page: Page, source = buGangRoom()) {
     Object.defineProperty(document, 'visibilityState', {
       get: () => (window.feedbackTest.hidden ? 'hidden' : 'visible'),
     });
+    const play = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function () {
       window.feedbackTest.played.push(new URL(this.src).pathname);
+      if (window.feedbackTest.native) {
+        this.addEventListener('ended', () => {
+          window.feedbackTest.ended = new URL(this.src).pathname;
+        });
+        return play.call(this);
+      }
       if (window.feedbackTest.reject) return Promise.reject(new Error('NotAllowedError'));
       if (!window.feedbackTest.hold) setTimeout(() => this.dispatchEvent(new Event('ended')), 35);
       return Promise.resolve();
@@ -143,9 +152,10 @@ async function showTools(page: Page) {
   if ((await menu.getAttribute('aria-expanded')) === 'false') await menu.click();
 }
 const soundSettings = (page: Page) => page.getByRole('button', { name: '音效设置' });
-const soundOption = (page: Page, name: '晓晓' | '学姐' | '静音') =>
+type SoundOption = '晓晓' | '学姐' | 'Pika' | '静音';
+const soundOption = (page: Page, name: SoundOption) =>
   page.getByRole('button', { name, exact: true });
-async function selectSound(page: Page, name: '晓晓' | '学姐' | '静音') {
+async function selectSound(page: Page, name: SoundOption) {
   await showTools(page);
   await soundSettings(page).click();
   await soundOption(page, name).click();
@@ -203,7 +213,7 @@ test('a confirmed added kong outlines only the four occupied slots', async ({ pa
   await expect(page.locator('.meld-zone.feedback-target')).toHaveCount(0);
 });
 
-test('chooses and persists both voices and mute without replaying queued or historical events', async ({
+test('chooses and persists Xiaoxiao, Xuejie and mute without replaying queued or historical events', async ({
   page,
 }) => {
   const { room, publish } = await mount(page);
@@ -269,6 +279,31 @@ test('chooses and persists both voices and mute without replaying queued or hist
   await showTools(page);
   await soundSettings(page).click();
   await expect(soundOption(page, '静音')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Pika persists on a phone and uses its own three-pure clip with shared discards', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 640, height: 320 });
+  const { publish } = await mount(page);
+  await selectSound(page, 'Pika');
+  await page.reload();
+  await showTools(page);
+  await soundSettings(page).click();
+  await expect(soundOption(page, 'Pika')).toHaveAttribute('aria-pressed', 'true');
+  const choices = page.getByRole('group', { name: '音效选项' }).getByRole('button');
+  await expect(choices).toHaveText(['晓晓', '学姐', 'Pika', '静音']);
+  for (const choice of await choices.all()) await expect(choice).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath('pika-settings.png') });
+  await page.keyboard.press('Escape');
+  publish([
+    peng,
+    { type: 'special-rule-confirmed', hand: 1, rule: 'three-pure', seat: 1 },
+    { type: 'tile-discarded', hand: 1, seat: 0, tile: peng.tile },
+  ]);
+  await expect
+    .poll(() => played(page))
+    .toEqual(['/sounds/pika/peng.wav', '/sounds/pika/three-pure.wav', '/sounds/discard.wav']);
 });
 
 test('ordered audio and visual IDs survive duplicate/stale views and history remains passive', async ({
@@ -343,6 +378,44 @@ test('rejected audio never blocks notifications, visual feedback, history or lat
   publish([peng]);
   await expect.poll(() => played(page)).toHaveLength(3);
   expect(errors).toEqual([]);
+});
+
+test('a single failed poll preserves the live peng voice, broadcast and outline', async ({
+  page,
+}) => {
+  const { publish } = await mount(page);
+  await selectSound(page, '晓晓');
+  await page.route(
+    '**/api/poll',
+    async (route) => {
+      publish([peng]);
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await expect(page.locator('.seat-region[data-seat="0"] .table-broadcast')).toHaveText('碰');
+  await expect.poll(() => played(page)).toEqual(['/sounds/peng.wav']);
+  await expect.poll(() => targets(page)).toEqual(['1']);
+  await expect(page.locator('.table-broadcast')).toHaveCount(0);
+  expect(await played(page)).toEqual(['/sounds/peng.wav']);
+  expect(await targets(page)).toEqual(['1']);
+});
+
+test('a slow WAV download still allows the native voice to finish', async ({ page }) => {
+  const { publish } = await mount(page);
+  await selectSound(page, '晓晓');
+  await page.evaluate(() => {
+    window.feedbackTest.native = true;
+  });
+  await page.route('**/sounds/four-winds-gathered.wav', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1400));
+    await route.continue();
+  });
+  publish([{ type: 'special-rule-confirmed', hand: 1, rule: 'four-winds-gathered', seat: 1 }]);
+  await expect
+    .poll(() => page.evaluate(() => window.feedbackTest.ended))
+    .toBe('/sounds/four-winds-gathered.wav');
+  expect(await played(page)).toEqual(['/sounds/four-winds-gathered.wav']);
 });
 
 test('both reconnect paths baseline offline events and preserve subsequent live feedback', async ({

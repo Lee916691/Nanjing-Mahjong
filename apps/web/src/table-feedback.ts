@@ -23,24 +23,19 @@ export type TableSound =
   | 'special'
   | 'draw'
   | 'match-end';
-export type SoundMode = 'xiaoxiao' | 'xuejie' | 'mute';
+export type SoundMode = 'xiaoxiao' | 'xuejie' | 'pika' | 'mute';
 
-const xuejieClips = new Set<TableSound>([
-  'flower',
-  'peng',
-  'gang',
-  'hu',
-  'self-draw',
-  'flower-kong',
-  'declare-di-hu',
-  'rob-bu-gang',
-  'hua-kai',
-  'gang-kai',
-  'four-winds-gathered',
-  'two-mouths',
-  'three-mouths',
-  'package',
-]);
+const sharedSounds = new Set<TableSound>(['deal', 'discard', 'special', 'draw', 'match-end']);
+
+function soundUrl(sound: TableSound, voice: Exclude<SoundMode, 'mute'>) {
+  if (
+    voice === 'xiaoxiao' ||
+    sharedSounds.has(sound) ||
+    (voice === 'xuejie' && sound === 'three-pure')
+  )
+    return `/sounds/${sound}.wav`;
+  return `/sounds/${voice}/${sound}.wav`;
+}
 
 export interface TableFeedback {
   id: number;
@@ -217,7 +212,7 @@ function flowerVoiceEvents(events: readonly TableEvent[]): Set<number> {
 export function readSoundMode(): SoundMode {
   try {
     const mode = localStorage.getItem('mj_sound_mode');
-    if (mode === 'xiaoxiao' || mode === 'xuejie' || mode === 'mute') return mode;
+    if (mode === 'xiaoxiao' || mode === 'xuejie' || mode === 'pika' || mode === 'mute') return mode;
     return localStorage.getItem('mj_sound_muted') === '1' ? 'mute' : 'xiaoxiao';
   } catch {
     return 'xiaoxiao';
@@ -232,12 +227,12 @@ export function saveSoundMode(mode: SoundMode) {
   }
 }
 
+const commonSounds = ['discard', 'peng', 'gang', 'hu', 'self-draw', 'flower'] as const;
+const soundTimeoutMs = 2000;
+
 export function createTableAudio(
   initialMode: SoundMode,
-  makeAudio = (sound: TableSound, voice: Exclude<SoundMode, 'mute'>) =>
-    new Audio(
-      `/sounds/${voice === 'xuejie' && xuejieClips.has(sound) ? 'xuejie/' : ''}${sound}.wav`,
-    ),
+  makeAudio?: (sound: TableSound, voice: Exclude<SoundMode, 'mute'>) => HTMLAudioElement,
   isVisible = () => document.visibilityState === 'visible',
 ) {
   let mode = initialMode;
@@ -245,6 +240,26 @@ export function createTableAudio(
   let queue: TableSound[] = [];
   let active: HTMLAudioElement | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const prepared = new Map<TableSound, HTMLAudioElement>();
+
+  function prepare() {
+    prepared.clear();
+    if (makeAudio || !activated || mode === 'mute' || !isVisible()) return;
+    for (const sound of commonSounds) {
+      try {
+        prepared.set(sound, new Audio(soundUrl(sound, mode)));
+      } catch {
+        // Preloading is optional. Try again on the live event.
+      }
+    }
+  }
+
+  function takeAudio(sound: TableSound, voice: Exclude<SoundMode, 'mute'>) {
+    if (makeAudio) return makeAudio(sound, voice);
+    const clip = prepared.get(sound);
+    prepared.delete(sound);
+    return clip && !clip.error ? clip : new Audio(soundUrl(sound, voice));
+  }
 
   function clear() {
     queue = [];
@@ -265,7 +280,7 @@ export function createTableAudio(
     if (mode === 'mute' || !activated || !isVisible()) return clear();
     const sound = queue.shift()!;
     try {
-      const audio = makeAudio(sound, mode);
+      const audio = takeAudio(sound, mode);
       active = audio;
       const finish = () => {
         if (active !== audio) return;
@@ -281,9 +296,13 @@ export function createTableAudio(
       };
       audio.volume = sound === 'discard' ? 0.25 : 0.45;
       audio.onended = audio.onerror = finish;
-      // Bound loading/playback even if the browser never reports completion.
-      timer = setTimeout(finish, 2000);
-      void audio.play().catch(finish);
+      // A slow download must not consume the time allowed for the spoken phrase.
+      timer = setTimeout(finish, soundTimeoutMs);
+      void audio.play().then(() => {
+        if (active !== audio) return;
+        clearTimeout(timer);
+        timer = setTimeout(finish, soundTimeoutMs);
+      }, finish);
     } catch {
       active = null;
       clearTimeout(timer);
@@ -292,12 +311,15 @@ export function createTableAudio(
   }
   return {
     activate() {
+      if (activated) return;
       activated = true;
+      prepare();
     },
     setMode(value: SoundMode) {
       if (mode === value) return;
       mode = value;
       clear();
+      prepare();
     },
     enqueue(events: TableEvent[], room?: RoomView, previous: RoomView | null = null) {
       if (mode === 'mute' || !activated || !isVisible()) return;
