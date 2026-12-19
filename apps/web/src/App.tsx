@@ -104,11 +104,14 @@ export function App() {
   const [feedbackQueue, setFeedbackQueue] = useState<TableFeedback[]>([]);
   const duo = room?.ruleSetId === 'nanjing-open-duo';
   const [revealedSeats, setRevealedSeats] = useState<number[] | null>(null);
+  const showHorses =
+    room?.ruleSetId === 'hongzhong' &&
+    room.scores.some((score) => score.hand === room.hand && score.codes?.length);
   useEffect(() => {
     if (!revealedSeats) return;
-    const timer = setTimeout(() => setRevealedSeats(null), duo ? 1200 : 2000);
+    const timer = setTimeout(() => setRevealedSeats(null), showHorses ? 5300 : duo ? 1200 : 2000);
     return () => clearTimeout(timer);
-  }, [duo, revealedSeats]);
+  }, [duo, revealedSeats, showHorses]);
   const feedback = feedbackQueue[0];
   const { active: broadcasts, setQueue: setBroadcastQueue } = useTableBroadcasts();
   function changeSound(next: SoundMode) {
@@ -675,15 +678,25 @@ export function App() {
                       .sort((a, b) => b.score - a.score)
                       .map((p) => {
                         const rank = 1 + room.players.filter((o) => o && o.score > p.score).length;
+                        const net = room.ruleSetId === 'hongzhong' ? p.score : p.score - 1000;
                         return (
                           <div key={p.seat} data-rank={rank}>
                             <span>第 {rank} 名</span>
                             <strong>{seatName(p)}</strong>
-                            <b>{p.score}</b>
-                            <small>
-                              {p.score - 1000 >= 0 ? '+' : ''}
-                              {p.score - 1000}
-                            </small>
+                            {room.ruleSetId === 'hongzhong' ? (
+                              <b>
+                                {net > 0 ? '+' : ''}
+                                {net}
+                              </b>
+                            ) : (
+                              <>
+                                <b>{p.score}</b>
+                                <small>
+                                  {net >= 0 ? '+' : ''}
+                                  {net}
+                                </small>
+                              </>
+                            )}
                             <TableBroadcastText
                               cue={broadcasts.find((cue) => cue.seat === p.seat)}
                             />

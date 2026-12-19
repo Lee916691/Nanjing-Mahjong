@@ -6,6 +6,7 @@ import {
   hongOffers,
   isHongCodeHit,
   hongActions,
+  hongWaits,
   hongBotAction,
   decideHongYuque,
   hongYuque,
@@ -85,7 +86,7 @@ export const HAND_REVIEW_MS = 15_000;
 export const ROOM_IDLE_MS = 30 * 60 * 1000;
 const currentRules = 'V1.0.17';
 const rulesFor = (id: RoomRuleSetId) =>
-  id === 'hongzhong' ? 'HZ1' : id === 'nanjing-open-duo' ? 'V1.0.16' : currentRules;
+  id === 'hongzhong' ? 'HZ2' : id === 'nanjing-open-duo' ? 'V1.0.16' : currentRules;
 const roomConfig = (id: RoomRuleSetId) => (id === 'hongzhong' ? hongRules : getRuleSet(id));
 export interface SavedRoom {
   format: 1 | 2;
@@ -98,6 +99,7 @@ export interface SavedRoom {
   hongzhong?: HongGame;
   rules:
     | 'HZ1'
+    | 'HZ2'
     | 'V1.0.8'
     | 'V1.0.9'
     | 'V1.0.10'
@@ -286,6 +288,7 @@ function validateRoomMode(room: SavedRoom, id: RoomRuleSetId): void {
     (room.format !== 1 && room.format !== 2) ||
     (room.format === 1 && id !== 'nanjing-open') ||
     (room.rules !== rulesFor(id) &&
+      !(id === 'hongzhong' && room.rules === 'HZ1') &&
       room.rules !== 'V1.0.16' &&
       room.rules !== 'V1.0.15' &&
       (id === 'nanjing-open-duo'
@@ -366,7 +369,12 @@ function validateRoomMode(room: SavedRoom, id: RoomRuleSetId): void {
   )
     throw new RoomModeArchiveError();
   if (id === 'hongzhong') {
-    if (room.rules !== 'HZ1' || room.match || room.botPengPlans || !validHongRoom(room))
+    if (
+      (room.rules !== 'HZ1' && room.rules !== 'HZ2') ||
+      room.match ||
+      room.botPengPlans ||
+      !validHongRoom(room)
+    )
       throw new RoomModeArchiveError();
     return;
   }
@@ -831,6 +839,12 @@ export function restoreRoomRules<T extends SavedRoom>(room: T): T {
   }
   restoreTableEvents(room as unknown as Record<string, unknown>, roomConfig(ruleSetId).playerCount);
   room.ruleSetId = ruleSetId;
+  if (room.rules === 'HZ1' && room.hongzhong) {
+    room.hongzhong = {
+      ...room.hongzhong,
+      scores: room.hongzhong.scores.map((score) => score - 1000),
+    };
+  }
   if (room.rules !== 'V1.0.8' && room.rules !== rulesFor(ruleSetId)) {
     const refresh = ruleSetId === 'nanjing-open' || room.rules !== 'V1.0.15';
     room.rules = rulesFor(ruleSetId);
@@ -1405,7 +1419,8 @@ function validHongRoom(room: SavedRoom) {
     !Array.isArray(game.scores) ||
     game.scores.length !== 4 ||
     !game.scores.every(Number.isSafeInteger) ||
-    game.scores.reduce((a, b) => a + b, 0) !== 4000
+    (room.rules === 'HZ1' && !game.scores.every((score) => Number.isSafeInteger(score - 1000))) ||
+    game.scores.reduce((a, b) => a + b, 0) !== (room.rules === 'HZ1' ? 4000 : 0)
   )
     return false;
   if (
@@ -1530,7 +1545,7 @@ function hongScoreLine(game: HongGame, event: HongScore): ScoreLine {
         ? [
             { label: '底分', points: 10 },
             {
-              label: hits === 0 && scoredCodes === 6 ? '六码全空按全码' : '中码 × ' + scoredCodes,
+              label: hits === 0 && scoredCodes === 6 ? '全空按 6 马计分' : '中马 × ' + scoredCodes,
               points: scoredCodes * 10,
             },
           ]
@@ -2012,6 +2027,14 @@ export function view(
     game = match?.currentHand;
   const stopped = paused(room, online);
   const hong = room.hongzhong;
+  const hints =
+    hong && self >= 0 && !stopped && room.status === 'playing' ? hongWaits(hong, self) : undefined;
+  const available = stopped
+    ? []
+    : choices(room, self, secret).map(({ view }) => {
+        const waits = view.tileId && hints?.afterDiscard.get(view.tileId);
+        return waits ? { ...view, waits: waits.map(publicTile) } : view;
+      });
   const diHuStage = game?.turnStage === 'waiting-for-di-hu-decision';
   return {
     ruleSetId: roomRuleSet(room),
@@ -2073,11 +2096,12 @@ export function view(
                   .map((d) => tileView(d.tile)) ?? [],
               diHu:
                 game?.diHuDeclarations?.declarations.some((d) => d.playerIndex === seat) ?? false,
-              score: match?.cumulativeScores[seat] ?? 1000,
+              score: match?.cumulativeScores[seat] ?? (room.ruleSetId === 'hongzhong' ? 0 : 1000),
               ...(game?.globalRacks?.[seat]?.active
                 ? { rack: publicTile(game.globalRacks[seat]!.tile) }
                 : {}),
             }),
+        ...(seat === self && hints?.waits.length ? { waits: hints.waits.map(publicTile) } : {}),
       };
     }),
     hand: hong?.hand ?? (match?.currentHandIndex ?? 0) + 1,
@@ -2115,7 +2139,7 @@ export function view(
           },
         }
       : {}),
-    actions: { choices: stopped ? [] : choices(room, self, secret).map((c) => c.view) },
+    actions: { choices: available },
     scores: room.scores.slice(-100).map(publicScore),
     tableEvents: room.tableEvents.slice(-100).map(publicTableEvent),
     result: hong?.result

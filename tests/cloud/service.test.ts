@@ -589,6 +589,7 @@ describe('Sites D1 room service', () => {
     });
     const roomId = created.body.state!.id;
     expect(created.body.state!.ruleSetId).toBe('hongzhong');
+    expect(created.body.state!.players[0]?.score).toBe(0);
     expect(created.body.state!.botOptions).toEqual([{ name: '红中雨雀1.0.0', version: '1.0.0' }]);
     const wrongVersion = await command(env, owner, 'room:fill-bots', { roomId, botVersion: '2.0' });
     expect(wrongVersion.body.ack.error?.code).toBe('BAD_REQUEST');
@@ -611,6 +612,7 @@ describe('Sites D1 room service', () => {
     expect(started.body.state!.players.slice(1).every((p) => !p?.hand)).toBe(true);
     const saved = await new CloudStore(env.DB).room(roomId);
     expect(saved?.room.hongzhong?.players).toHaveLength(4);
+    expect(saved?.room.hongzhong?.scores).toEqual([0, 0, 0, 0]);
     expect(saved?.room.members.slice(1).every((member) => member?.botVersion === '1.0.0')).toBe(
       true,
     );

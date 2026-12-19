@@ -7,7 +7,13 @@ import {
   playHong,
   resolveHong,
 } from '../src/rules/hongzhong.js';
-import { decideHongYuque, hongCounts, hongShape, observeHong } from '../src/ai/hongzhong-yuque.js';
+import {
+  decideHongYuque,
+  hongCounts,
+  hongShape,
+  hongWaits,
+  observeHong,
+} from '../src/ai/hongzhong-yuque.js';
 import { faceIndex } from '../src/ai/shanten.js';
 import type { HongTile } from '../src/rules/hongzhong.js';
 
@@ -41,6 +47,51 @@ function offered(hand: HongTile[]) {
   playHong(game, { type: 'DISCARD_TILE', tileId: game.drawn!.id });
   return game;
 }
+
+describe('红中听牌提示', () => {
+  it('shows every unseen number when a non-dealer starts with all four reds', () => {
+    const game = dealHong(hongDeck(), 0);
+    game.players[1]!.hand = tiles('147', '147', '147', 4);
+    const waits = hongWaits(game, 1).waits;
+    expect(waits).toHaveLength(27);
+    expect(waits.every((tile) => tile.category === 'number')).toBe(true);
+  });
+
+  it('previews only legal cuts and counts the discarded tile as seen', () => {
+    const game = turn(tiles('123456', '234', '55899'));
+    const seen = tiles('', '', '777788').filter((t) => t.category === 'number');
+    game.players[2]!.melds = [{ type: 'peng', tiles: seen.slice(0, 3) }];
+    game.players[1]!.discards = seen.slice(3);
+    const before = structuredClone(game);
+    const preview = hongWaits(game, 0);
+    const discard = game.drawn!;
+    expect(preview.afterDiscard.get(discard.id)).toEqual(tiles('', '', '', 1));
+    expect(game).toEqual(before);
+    playHong(game, { type: 'DISCARD_TILE', tileId: discard.id });
+    game.wall.reverse();
+    game.players[2]!.hand = tiles('1122334455667');
+    expect(hongWaits(game, 0).waits).toEqual(preview.afterDiscard.get(discard.id));
+    game.wall = [];
+    expect(hongWaits(game, 0).waits).toEqual([]);
+  });
+
+  it('recognizes the fourth red, seven pairs and open hands without offering a red discard', () => {
+    const game = turn(tiles('147', '147', '14799', 3));
+    const cut = game.players[0]!.hand[10]!;
+    const preview = hongWaits(game, 0);
+    expect(preview.afterDiscard.has(game.drawn!.id)).toBe(false);
+    expect(preview.afterDiscard.get(cut.id)).toEqual(tiles('', '', '', 1));
+    game.players[1]!.hand = tiles('114477', '225588', '9');
+    expect(hongWaits(game, 1).waits).toEqual(tiles('', '', '9', 1));
+    game.players[1]!.hand = tiles('123', '234', '5589');
+    game.players[1]!.melds = [
+      { type: 'peng', tiles: tiles('444').filter((t) => t.category === 'number') },
+    ];
+    expect(hongWaits(game, 1).waits).toEqual(tiles('', '', '7', 1));
+    game.result = { winners: [], dealer: 0, from: null, summary: '流局' };
+    expect(hongWaits(game, 1).waits).toEqual([]);
+  });
+});
 
 describe('红中雨雀1.0.0', () => {
   it('matches the referee for every draw, including all-wild waits, quads, exposed sets and suit edges', () => {

@@ -28,6 +28,7 @@ describe('红中麻将', () => {
   it('deals 112 distinct tiles, keeping wildcards in hand', () => {
     expect(new Set(deck.map((t) => t.id)).size).toBe(112);
     const game = dealHong(deck, 2);
+    expect(game.scores).toEqual([0, 0, 0, 0]);
     expect(game.players.map((p) => p.hand.length)).toEqual([13, 13, 14, 13]);
     expect(game.wall).toHaveLength(59);
     expect(deck).toHaveLength(112);
@@ -86,11 +87,11 @@ describe('红中麻将', () => {
     });
     expect(events.some((e) => e.type === 'an-gang')).toBe(true);
     expect(game.drawn).toMatchObject({ rank: 5 });
-    expect(game.scores).toEqual([1060, 980, 980, 980]);
+    expect(game.scores).toEqual([60, -20, -20, -20]);
     const win = playHong(game, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 0 });
     expect(win.find((e) => e.type === 'score')?.codes).toHaveLength(6);
     expect(game.wall).toHaveLength(2);
-    expect(game.scores).toEqual([1270, 910, 910, 910]);
+    expect(game.scores).toEqual([270, -90, -90, -90]);
   });
   it.each([
     ['1234567891112中', '234679', '自摸', 4, 10],
@@ -107,7 +108,7 @@ describe('红中麻将', () => {
     game.wall = tiles(wall);
     const [score] = playHong(game, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 0 });
     expect(score).toMatchObject({ reason, amount, codes: tiles(wall).slice(0, count) });
-    expect(game.scores[0]).toBe(1000 + amount * 3);
+    expect(game.scores[0]).toBe(amount * 3);
   });
   it.each(['12345678911122', '1234567891中中中中'])(
     'pays heaven on the dealer opening %s',
@@ -149,7 +150,7 @@ describe('红中麻将', () => {
     expect(forcedHongWin(game)).toBe(true);
     const [win] = playHong(game, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 0 });
     expect(win).toMatchObject({ reason: '四红中', amount: 80, codes: [] });
-    expect(game.scores).toEqual([1300, 900, 900, 900]);
+    expect(game.scores).toEqual([300, -100, -100, -100]);
     expect(game.wall).toHaveLength(6);
   });
   it('prevents upgrading a peng after declining the claimed kong', () => {
@@ -164,7 +165,7 @@ describe('红中麻将', () => {
     expect(() =>
       playHong(game, { type: 'DECLARE_BU_GANG', playerIndex: 1, meldId: 'wan-5' }),
     ).toThrow();
-    expect(game.scores).toEqual([1000, 1000, 1000, 1000]);
+    expect(game.scores).toEqual([0, 0, 0, 0]);
   });
   function offerKong() {
     const game = dealHong(deck, 0);
@@ -186,7 +187,7 @@ describe('红中麻将', () => {
     playHong(game, { type: 'DECLARE_BU_GANG', playerIndex: 0, meldId: 'wan-5' });
     resolveHong(game, { 1: 'pass', 2: 'hu' });
     expect(game.result).toMatchObject({ dealer: 2, from: 0, winners: [2] });
-    expect(game.scores).toEqual([920, 1000, 1080, 1000]);
+    expect(game.scores).toEqual([-80, 0, 80, 0]);
   });
   it('resolves simultaneous robbing before charging for the added kong', () => {
     const game = offerKong();
@@ -194,7 +195,7 @@ describe('红中麻将', () => {
     expect(game.window?.offers).toEqual({ 1: ['hu', 'pass'], 2: ['hu', 'pass'] });
     expect(() => resolveHong(game, { 1: 'hu' })).toThrow();
     resolveHong(game, { 2: 'hu', 1: 'hu' });
-    expect(game.scores).toEqual([840, 1080, 1080, 1000]);
+    expect(game.scores).toEqual([-160, 80, 80, 0]);
     expect(game.result).toMatchObject({ winners: [1, 2], dealer: 0, summary: '抢补杠胡' });
     expect(game.players[0]!.melds[0]!.type).toBe('peng');
     expect(game.wall).toHaveLength(6);
@@ -203,7 +204,7 @@ describe('红中麻将', () => {
     const game = offerKong();
     playHong(game, { type: 'DECLARE_BU_GANG', playerIndex: 0, meldId: 'wan-5' });
     resolveHong(game, { 1: 'pass', 2: 'pass' });
-    expect(game.scores).toEqual([1030, 990, 990, 990]);
+    expect(game.scores).toEqual([30, -10, -10, -10]);
     expect(game.drawn).toMatchObject({ rank: 3 });
     expect(game.players[1]!.passedHu).toBe(true);
     playHong(game, { type: 'DISCARD_TILE', tileId: game.drawn!.id });
@@ -217,7 +218,7 @@ describe('红中麻将', () => {
     game.wall = tiles('12349');
     playHong(game, { type: 'DISCARD_TILE', tileId: game.players[0]!.hand.at(-1)!.id });
     resolveHong(game, { 1: 'ming-gang' });
-    expect(game.scores).toEqual([980, 1020, 1000, 1000]);
+    expect(game.scores).toEqual([-20, 20, 0, 0]);
     expect(game.drawn).toMatchObject({ rank: 9 });
     expect(game.players[0]!.discards).toHaveLength(0);
   });
@@ -232,7 +233,7 @@ describe('红中麻将', () => {
     game.wall = [];
     playHong(game, { type: 'DISCARD_TILE', tileId: game.players[1]!.hand[0]!.id });
     expect(game.result).toMatchObject({ summary: '流局', dealer: 0 });
-    expect(game.scores).toEqual([1000, 1000, 1000, 1000]);
+    expect(game.scores).toEqual([0, 0, 0, 0]);
   });
   it('allows simultaneous hard pairs on the final discard', () => {
     const game = dealHong(deck, 0);
@@ -244,7 +245,7 @@ describe('红中麻将', () => {
     expect(game.window?.offers[1]).toEqual(['hu', 'pass']);
     resolveHong(game, { 1: 'hu', 2: 'hu' });
     expect(game.result?.winners).toEqual([1, 2]);
-    expect(game.scores).toEqual([840, 1080, 1080, 1000]);
+    expect(game.scores).toEqual([-160, 80, 80, 0]);
     expect(game.result?.dealer).toBe(0);
   });
 });

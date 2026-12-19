@@ -1,6 +1,7 @@
 import type { RoomView } from '@nanjing-mahjong/shared-types';
 import { currentHandResult } from './current-hand-result';
 import { ScoreDetails, WinningHand } from './ScoreDetails';
+import { HorseTiles } from './HongzhongTiles';
 import { seatName } from './room-mode';
 import { TableBroadcastDelta, TableBroadcastText } from './TableBroadcast';
 import type { TableBroadcast } from './table-broadcasts';
@@ -131,6 +132,7 @@ export function HandResult({
                       ) : (
                         <p className="result-missing-rack">当前记录未提供胡牌牌面</p>
                       )}
+                      {!!score?.codes?.length && <HorseTiles codes={score.codes} />}
                     </article>
                   );
                 })

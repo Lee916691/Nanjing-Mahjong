@@ -14,6 +14,8 @@ export interface ActionChoice {
   label: string;
   kind: string;
   tileId?: string;
+  /** Winning draws after this private discard choice. */
+  waits?: PublicTableTile[];
 }
 export interface AvailableActions {
   choices: ActionChoice[];
@@ -26,6 +28,8 @@ export interface PlayerGameView {
   ready: boolean;
   handCount: number;
   hand?: TileView[];
+  /** Current winning draws, only in the receiving seat's view. */
+  waits?: PublicTableTile[];
   /** Only included in the receiving player's private view. */
   drawnTileId?: string;
   /** A newly drawn tile is still standing apart in this opponent's hand. */

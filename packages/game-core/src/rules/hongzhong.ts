@@ -129,7 +129,7 @@ export function dealHong(deck: HongTile[], dealer: number, previous?: HongGame):
     wall,
     drawn: players[dealer]!.hand.at(-1),
     source: 'initial',
-    scores: previous ? previous.scores.slice() : seats.map(() => 1000),
+    scores: previous ? previous.scores.slice() : seats.map(() => 0),
   };
 }
 

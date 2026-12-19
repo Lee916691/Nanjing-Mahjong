@@ -1,4 +1,5 @@
 import { MahjongTile } from './MahjongTile';
+import { HorseTiles } from './HongzhongTiles';
 import { seatName } from './room-mode';
 import type { PlayerGameView, PublicScoreLine, RoomRuleSetId } from '@nanjing-mahjong/shared-types';
 
@@ -75,16 +76,7 @@ export function ScoreDetails({
         </p>
       )}
       {showWinningHand && score.winningHand && <WinningHand hand={score.winningHand} />}
-      {!!score.codes?.length && (
-        <div className="winning-rack">
-          <span className="rack-label">抓码</span>
-          <div className="winning-group">
-            {score.codes.map((tile, i) => (
-              <MahjongTile key={i} tile={tile} small highlight={tile.hit} />
-            ))}
-          </div>
-        </div>
-      )}
+      {showWinningHand && !!score.codes?.length && <HorseTiles codes={score.codes} />}
       {calculation ? (
         <div className="score-calculation">
           <div className="score-terms">

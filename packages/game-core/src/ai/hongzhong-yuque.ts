@@ -1,5 +1,5 @@
 import type { GameAction } from '../actions.js';
-import { hongActions, type HongGame, type HongTile } from '../rules/hongzhong.js';
+import { hongActions, hongDeck, type HongGame, type HongTile } from '../rules/hongzhong.js';
 import { combineSuitDistances, faceIndex, suitDistances } from './shanten.js';
 import { isolatedValue } from './tingfeng-search.js';
 import { estimatePace } from './tingfeng/pace.js';
@@ -92,6 +92,34 @@ export function hongShape(counts: number[], melds: number) {
 }
 
 type Shape = ReturnType<typeof hongShape>;
+
+const faces = hongDeck()
+  .filter((tile) => tile.copy === 1)
+  .sort((a, b) => indexOf(a) - indexOf(b));
+
+export function hongWaits(game: HongGame, seat: number) {
+  const afterDiscard = new Map<string, HongTile[]>();
+  const waits: HongTile[] = [];
+  if (game.result || !game.wall.length) return { waits, afterDiscard };
+  const { hand, melds, counts, stock, actions } = observeHong(game, seat);
+  const liveFaces = (standing: number[]) => {
+    // A non-dealer dealt all four reds wins on the first draw, regardless of shape.
+    const wins = standing[red] === 4 ? allFaces : hongShape(standing, melds).wins;
+    return faces.filter((_, i) => stock[i]! > 0 && (wins & (1 << i)) !== 0);
+  };
+  if (hand.length === 13 - 3 * melds) return { waits: liveFaces(counts), afterDiscard };
+
+  // The cut moves from hand to river, so the visible stock stays the same.
+  const byFace = new Map<number, HongTile[]>();
+  for (const action of actions) {
+    if (action.type !== 'DISCARD_TILE') continue;
+    const cut = indexOf(hand.find((tile) => tile.id === action.tileId)!);
+    const winning = byFace.get(cut) ?? liveFaces(remove(counts, cut, 1));
+    byFace.set(cut, winning);
+    if (winning.length) afterDiscard.set(action.tileId, winning);
+  }
+  return { waits, afterDiscard };
+}
 
 function width(shape: Shape, stock: number[], passedHu = false) {
   let outs = 0;

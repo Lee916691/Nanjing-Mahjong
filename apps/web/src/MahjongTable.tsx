@@ -10,6 +10,7 @@ import { MahjongTile } from './MahjongTile';
 import { BotAvatar } from './BotAvatar';
 import { currentHandResult } from './current-hand-result';
 import { HandResult } from './HandResult';
+import { HorseTiles, HongWaits } from './HongzhongTiles';
 import { tableStatus } from './table-status';
 import { TableNotification } from './TableNotification';
 import type { TableNotice } from './table-notifications';
@@ -449,6 +450,7 @@ export function MahjongTable({
   const discards = room.actions.choices.filter((choice) => choice.kind === 'discard');
   const discard = discards.find((choice) => choice.token === selected);
   const selectedTile = discard && self?.hand?.find((tile) => tile.id === discard.tileId);
+  const waits = discard ? discard.waits : self?.waits;
   useEffect(() => {
     if (selected && (!selectedTile || !enabled)) setSelected('');
   }, [selected, selectedTile, enabled]);
@@ -474,6 +476,7 @@ export function MahjongTable({
   const showingResult = Boolean(room.result && !hideResult && !revealedSeats);
   const reviewing = !duo && !!room.result && hideResult;
   const winners = reviewing || revealedSeats ? currentHandResult(room).winnerScores : [];
+  const horses = hong && revealedSeats ? winners[0]?.score?.codes : undefined;
   const winnerSeats = revealedSeats ?? winners.map(({ seat }) => seat);
   const handForWinner = (seat: number) =>
     winnerSeats.includes(seat)
@@ -793,6 +796,10 @@ export function MahjongTable({
               最新弃牌 <b>{latestDiscard.label}</b>
             </div>
           )}
+          {!!horses?.length && <HorseTiles codes={horses} reveal />}
+          {hong && enabled && !!waits?.length && (
+            <HongWaits tiles={waits} discard={selectedTile?.label} />
+          )}
           <div className="hand-area">
             <div
               className={selfReveal ? 'hand revealed-hand' : 'hand'}
@@ -828,6 +835,7 @@ export function MahjongTable({
                       key={tile.id}
                       tile={tile}
                       selected={isSelected}
+                      ready={hong && enabled && !!choice?.waits?.length}
                       drawn={tile.id === drawn?.id}
                       onClick={(event) => {
                         if (!choice || !enabled || (event.detail > 0 && handPress.current?.moved))

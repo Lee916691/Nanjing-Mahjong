@@ -38,6 +38,7 @@ export function MahjongTile({
   highlight = false,
   latest = false,
   drawn = false,
+  ready = false,
   onClick,
   onHover,
   disabled = false,
@@ -49,6 +50,7 @@ export function MahjongTile({
   highlight?: boolean;
   latest?: boolean;
   drawn?: boolean;
+  ready?: boolean;
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   onHover?: (label: string | null) => void;
   disabled?: boolean;
@@ -85,7 +87,10 @@ export function MahjongTile({
       type="button"
       className={className}
       aria-label={tile.label}
-      aria-description={drawn ? '新摸的牌' : undefined}
+      aria-description={
+        [drawn && '新摸的牌', ready && '打出后听牌'].filter(Boolean).join('，') || undefined
+      }
+      data-ready={ready || undefined}
       aria-pressed={selected}
       disabled={disabled}
       data-face={tile.label}
@@ -97,6 +102,11 @@ export function MahjongTile({
       title={disabled ? tile.label : `选择${tile.label}`}
     >
       <Face tile={tile} />
+      {ready && (
+        <span className="ready-mark" aria-hidden="true">
+          听
+        </span>
+      )}
     </button>
   );
 }

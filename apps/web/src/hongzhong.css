@@ -1,0 +1,229 @@
+.hong-waits {
+  position: absolute;
+  z-index: 6;
+  right: calc(50% + 220px);
+  bottom: calc(var(--hand-height) + 30px);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 405px;
+  padding: 6px 12px;
+  color: #ffe6a5;
+  background: #082c25ed;
+  border: 1px solid #c6ac69aa;
+  border-radius: 10px;
+  font: 700 23px/1.25 var(--table-serif);
+  pointer-events: none;
+  --mini-w: 33px;
+  --mini-h: 45px;
+}
+.hong-waits strong {
+  white-space: nowrap;
+  margin-right: 5px;
+}
+.wait-suits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font: 600 22px/1.25 system-ui;
+  color: #fffae6;
+}
+.ready-mark,
+.horse-hit {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff6c7;
+  background: linear-gradient(#c5432a, #922516);
+  border: 2px solid #ffdb83;
+  box-shadow: 0 2px 5px #32160788;
+  font: 700 21px/1 var(--table-serif, serif);
+  pointer-events: none;
+}
+.ready-mark {
+  width: 29px;
+  height: 29px;
+  top: -9px;
+  right: -2px;
+}
+.horse-summary,
+.horse-row,
+.horse-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.horse-summary {
+  --mini-w: 28px;
+  --mini-h: 39px;
+  margin-top: 12px;
+  padding: 8px 0;
+  font-size: 15px;
+}
+.result-winner .horse-summary {
+  color: #ffda89;
+  border-top: 1px solid #e7cc9240;
+}
+.horse-card {
+  position: relative;
+  display: flex;
+}
+.horse-summary .horse-hit {
+  width: 17px;
+  height: 17px;
+  top: -6px;
+  right: -6px;
+  border-width: 1px;
+  font-size: 12px;
+}
+.horse-summary .horse-card .tile.matching {
+  outline: 2px solid #ffbf37;
+  box-shadow: 0 0 8px #f6bd4280;
+}
+.horse-reveal {
+  position: absolute;
+  z-index: 25;
+  top: 44%;
+  left: 50%;
+  translate: -50% -50%;
+  padding: 20px 42px;
+  display: grid;
+  justify-items: center;
+  gap: 26px;
+  border: 2px solid #e8c580;
+  border-radius: 22px;
+  color: #ffe4a9;
+  background: radial-gradient(ellipse at top, #2f6350, #103a30 60%, #092a25);
+  box-shadow:
+    inset 0 0 0 5px #12392f,
+    inset 0 0 0 6px #c299597d,
+    0 14px 42px #04150ec9,
+    0 0 0 150vmax #03181069;
+  font: 700 36px/1.2 var(--table-serif);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.horse-reveal .horse-title {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  letter-spacing: 0.15em;
+  text-shadow: 0 2px 4px #00130f;
+}
+.horse-reveal .horse-title::before,
+.horse-reveal .horse-title::after {
+  content: '';
+  width: 95px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #f3d597);
+}
+.horse-reveal .horse-title::after {
+  rotate: 180deg;
+}
+.horse-reveal .horse-row {
+  --horse-width: 90px;
+  --horse-gap: 18px;
+  flex-wrap: nowrap;
+  gap: var(--horse-gap);
+}
+.horse-reveal .horse-card {
+  transform-style: preserve-3d;
+}
+.horse-reveal .horse-back {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 9px;
+  transform: rotateY(180deg);
+  border-radius: 8px;
+  border: 4px solid #f2e5c2;
+  border-bottom: 6px solid #cfbe97;
+  box-shadow:
+    0 2px 0 #786445,
+    0 6px 9px #051d17a8,
+    inset 0 0 0 5px #346553,
+    inset 0 0 0 6px #dbcc8e;
+  background: linear-gradient(140deg, #629979, #104739);
+}
+.horse-reveal .horse-back,
+.horse-reveal .tile,
+.horse-reveal .horse-hit {
+  backface-visibility: hidden;
+}
+.horse-reveal .tile {
+  --tile-w: var(--horse-width);
+  --tile-h: 126px;
+  border-radius: 9px;
+}
+.table--jinling.table--immersive .table-stage .horse-reveal .horse-card .tile.matching {
+  outline: 4px solid #ffce53;
+  outline-offset: 1px;
+  background: linear-gradient(#fffcdf, #ffe9a4);
+  box-shadow: 0 0 24px #ffc538c4;
+}
+.horse-reveal .horse-hit {
+  width: 39px;
+  height: 39px;
+  right: -10px;
+  top: -13px;
+  font-size: 27px;
+  transform: translateZ(1px) rotate(10deg);
+}
+.horse-reveal .horse-total small {
+  font-size: 23px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .horse-reveal {
+    animation: horse-appear 250ms 650ms both;
+  }
+  .horse-reveal .horse-card {
+    animation: horse-deal 2200ms 1200ms both;
+  }
+  .horse-reveal .horse-total {
+    animation: horse-appear 220ms 3400ms both;
+  }
+  .table-stage:has(.horse-reveal) .player-identity > b {
+    animation: horse-score 200ms 3400ms backwards;
+  }
+}
+@keyframes horse-score {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes horse-appear {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes horse-deal {
+  0% {
+    /* Bring each slot back to the centre, leaving a stepped edge on the stack. */
+    transform: translate(
+        calc(var(--offset) * (var(--horse-width) + var(--horse-gap) - 4px)),
+        calc(var(--offset) * 6px)
+      )
+      rotateY(180deg);
+    animation-timing-function: cubic-bezier(0.24, 0.74, 0.26, 1);
+  }
+  30%,
+  75% {
+    transform: translate(0, 0) rotateY(180deg);
+    animation-timing-function: ease-in;
+  }
+  87.5% {
+    transform: translate(0, -17px) rotateY(90deg);
+    animation-timing-function: ease-out;
+  }
+  100% {
+    transform: translate(0, 0) rotateY(0deg);
+  }
+}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { hongRoom } from './hongzhong-fixture.js';
 import {
   advance,
   start,
@@ -16,6 +17,44 @@ import {
 } from '../src/table.js';
 
 describe('红中四人房', () => {
+  it('converts old balances exactly once and checks the version-specific total', () => {
+    const room = newRoom('owner', '房主', 'hongzhong');
+    const online = new Set(['owner']);
+    manageRoomBots(room, 'room:fill-bots', { commandId: 'fill' }, 0, online);
+    expect(view(room, 'owner', online, 's').players.map((p) => p?.score)).toEqual([0, 0, 0, 0]);
+    start(room);
+    expect(room.hongzhong!.scores).toEqual([0, 0, 0, 0]);
+    room.hongzhong!.scores = [970, 1090, 970, 970];
+    expect(() => restoreRoomRules(structuredClone(room))).toThrow(RoomModeArchiveError);
+    room.rules = 'HZ1';
+    const restored = restoreRoomRules(room);
+    expect(restored.rules).toBe('HZ2');
+    expect(restoreRoomRules(restored).hongzhong!.scores).toEqual([-30, 90, -30, -30]);
+    rematch(room);
+    start(room);
+    expect(room.hongzhong!.scores).toEqual([0, 0, 0, 0]);
+  });
+
+  it('keeps waits private and shows every seat the same ordered hits', () => {
+    const { room, game, online } = hongRoom();
+    const state = (session: string) => view(room, session, online, 's');
+    expect(
+      state('0').actions.choices.find((c) => c.tileId === game.drawn!.id)?.waits,
+    ).toContainEqual({ family: 'wan', label: '2万' });
+    expect(state('0').players[1]).not.toHaveProperty('waits');
+    expect(state('1').players[1]?.waits?.length).toBeGreaterThan(0);
+    expect(state('1').actions.choices).toEqual([]);
+    apply(room, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: 0 });
+    for (const seat of online) {
+      const snapshot = state(seat);
+      expect(snapshot.players.some((p) => p?.waits)).toBe(false);
+      expect(snapshot.scores.at(-1)?.codes).toEqual([
+        { family: 'wan', label: '2万', hit: false },
+        { family: 'wan', label: '5万', hit: true },
+        { family: 'flower', label: '中', hit: true },
+      ]);
+    }
+  });
   it('separates strategy versions and upgrades an old red room at the next match', () => {
     const online = new Set(['owner']);
     const room = newRoom('owner', '房主', 'hongzhong');
@@ -80,7 +119,7 @@ describe('红中四人房', () => {
       }
       const state = view(room, 'owner', online, 'secret');
       expect(state.players.slice(1).some((p) => p?.hand)).toBe(false);
-      expect(state.players.reduce((sum, p) => sum + p!.score, 0)).toBe(4000);
+      expect(state.players.reduce((sum, p) => sum + p!.score, 0)).toBe(0);
       if (state.nextHandToken) {
         hands++;
         expect(state.nextHandReady).toEqual([1, 2, 3]);
