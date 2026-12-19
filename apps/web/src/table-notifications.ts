@@ -121,7 +121,7 @@ export function collectTableNotices(
   room: RoomView,
 ): TableNotice[] {
   return collectTableEvents(cursor, room).flatMap((event) =>
-    room.ruleSetId === 'nanjing-open' && event.type === 'tile-discarded'
+    room.ruleSetId !== 'nanjing-open-duo' && event.type === 'tile-discarded'
       ? []
       : (notificationForEvent(event, room.players) ?? []),
   );

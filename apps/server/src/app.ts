@@ -82,7 +82,8 @@ function parse(value: unknown, event: RoomEvent): RoomCommand {
     ) ||
     !validBotFields(v, event) ||
     (Object.hasOwn(v, 'ruleSetId') &&
-      (event !== 'room:create' || v.ruleSetId !== 'nanjing-open')) ||
+      (event !== 'room:create' ||
+        (v.ruleSetId !== 'nanjing-open' && v.ruleSetId !== 'hongzhong'))) ||
     typeof v.commandId !== 'string' ||
     !/^[\w-]{8,80}$/.test(v.commandId) ||
     (v.roomId !== undefined &&
@@ -313,7 +314,8 @@ export function createApp(options: {
           store.commit(room, session, ack, fingerprint, destroy);
           if (
             room.remainingMs === null ||
-            room.match?.currentHandIndex !== rooms.get(room.id)?.match?.currentHandIndex
+            room.match?.currentHandIndex !== rooms.get(room.id)?.match?.currentHandIndex ||
+            room.hongzhong?.hand !== rooms.get(room.id)?.hongzhong?.hand
           )
             runningSince.delete(room.id);
           if (destroy) {

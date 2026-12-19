@@ -279,7 +279,12 @@ function PlayerBadge({
           </>
         ) : (
           <>
-            <div className="seat-name">
+            <div
+              className="seat-name"
+              data-versioned-bot={
+                (player.botVersion && player.name.endsWith(player.botVersion)) || undefined
+              }
+            >
               <strong title={player.name}>{player.name}</strong>
               {player.botVersion && (
                 <span className="bot-mark" role="img" aria-label="人机">
@@ -354,6 +359,7 @@ export function MahjongTable({
   const reopenResult = useRef<HTMLButtonElement>(null);
   const handPress = useRef<{ x: number; y: number; moved: boolean }>(null);
   const sealPress = useRef<{ x: number; y: number; time: number; navigation: boolean }>(null);
+  const hong = room.ruleSetId === 'hongzhong';
   const duo = room.ruleSetId === 'nanjing-open-duo';
   useLayoutEffect(() => {
     const node = board.current;
@@ -600,19 +606,25 @@ export function MahjongTable({
           <div className="jinling-title">
             <span>{duo ? '南京麻将' : '金陵牌室'}</span>
             <h2>{roomModeName(room)}</h2>
-            <small>
-              第 {round} 圈 · 第 {room.effectiveTurn} / {room.totalEffectiveDealerTurns} 庄
-              {room.effectiveTurn === room.totalEffectiveDealerTurns ? ' · 末庄' : ''}
-              {!duo && (
-                <>
-                  {' '}
-                  ·{' '}
-                  <span role="heading" aria-level={2}>
-                    第 {room.hand} 手
-                  </span>
-                </>
-              )}
-            </small>
+            {hong ? (
+              <small>
+                第{room.hand}/{room.totalEffectiveDealerTurns}把 · 10分底
+              </small>
+            ) : (
+              <small>
+                第 {round} 圈 · 第 {room.effectiveTurn} / {room.totalEffectiveDealerTurns} 庄
+                {room.effectiveTurn === room.totalEffectiveDealerTurns ? ' · 末庄' : ''}
+                {!duo && (
+                  <>
+                    {' '}
+                    ·{' '}
+                    <span role="heading" aria-level={2}>
+                      第 {room.hand} 手
+                    </span>
+                  </>
+                )}
+              </small>
+            )}
           </div>
           <TableNotification notice={notification} />
           <div className="seat-layout">
@@ -727,7 +739,11 @@ export function MahjongTable({
           )}
           <div
             className="table-center"
-            aria-label={`第${room.hand}手，第${room.effectiveTurn}有效庄次，第${round}圈，余${room.remaining}张`}
+            aria-label={
+              hong
+                ? `第${room.hand}把，余${room.remaining}张`
+                : `第${room.hand}手，第${room.effectiveTurn}有效庄次，第${round}圈，余${room.remaining}张`
+            }
           >
             {(duo ? [2, 0] : [2, 1, 0, 3]).map((relative) => (
               <span
@@ -891,7 +907,7 @@ export function MahjongTable({
             }}
           >
             <div className="rules-dialog-header">
-              <h3>{duo ? '双人和四人怎么计分' : '四人敞开头计分'}</h3>
+              <h3>{hong ? '红中麻将计分' : duo ? '双人和四人怎么计分' : '四人敞开头计分'}</h3>
               <button
                 type="button"
                 className="help-close"
@@ -902,7 +918,7 @@ export function MahjongTable({
                 ×
               </button>
             </div>
-            <TableRules duo={duo} />
+            <TableRules duo={duo} hong={hong} />
           </div>
         )}
         {showingResult && (

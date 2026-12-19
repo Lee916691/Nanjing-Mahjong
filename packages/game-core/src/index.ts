@@ -244,4 +244,6 @@ export type { RoomBotPengPlan } from './ai/public-strategies.js';
 export type { DefenseDiagnostic } from './ai/defense.js';
 export { chooseDiscard, evaluateDiscards } from './ai/discard.js';
 export { createAiObservation } from './ai/observation.js';
+export * from './rules/hongzhong.js';
+export { decideHongYuque, hongYuque } from './ai/hongzhong-yuque.js';
 export type { AiObservation } from './ai/observation.js';

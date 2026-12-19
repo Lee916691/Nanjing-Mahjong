@@ -18,9 +18,8 @@ import {
   rematch,
   validBotFields,
 } from '../apps/server/src/table.js';
-import type { RoomCommand, RoomEvent } from '@nanjing-mahjong/shared-types';
+import type { RoomCommand, RoomEvent, RoomRuleSetId } from '@nanjing-mahjong/shared-types';
 import type { CloudRoom } from './store.js';
-import type { RuleSetId } from '@nanjing-mahjong/game-core';
 export class PublicError extends Error {
   constructor(
     readonly code: string,
@@ -65,7 +64,8 @@ export function parseCommand(raw: unknown, event?: RoomEvent): RoomCommand {
     ) ||
     !validBotFields(v, event) ||
     (Object.hasOwn(v, 'ruleSetId') &&
-      (event !== 'room:create' || v.ruleSetId !== 'nanjing-open')) ||
+      (event !== 'room:create' ||
+        (v.ruleSetId !== 'nanjing-open' && v.ruleSetId !== 'hongzhong'))) ||
     typeof v.commandId !== 'string' ||
     !/^[\w-]{8,80}$/.test(v.commandId) ||
     (v.roomId !== undefined &&
@@ -81,7 +81,7 @@ export function parseCommand(raw: unknown, event?: RoomEvent): RoomCommand {
 export function createRoom(
   session: string,
   name: string,
-  ruleSetId: RuleSetId = 'nanjing-open',
+  ruleSetId: RoomRuleSetId = 'nanjing-open',
 ): CloudRoom {
   return {
     ...newRoom(session, name, ruleSetId),
@@ -161,13 +161,17 @@ export function execute(
         fail('NOT_READY', `需要${room.members.length === 2 ? '两' : '四'}人在线并准备`);
       room.clockAt = null;
     } else if (event === 'room:next-ready') {
-      const hand = room.match?.currentHandIndex;
+      const hand = room.hongzhong?.hand ?? room.match?.currentHandIndex;
       try {
         confirmNextHand(room, seat, cmd.token, online, room.secret);
       } catch (error) {
         fail('STALE_ACTION', error instanceof Error ? error.message : '当前不能开始下一把');
       }
-      if (room.remainingMs === null || room.match?.currentHandIndex !== hand) room.clockAt = null;
+      if (
+        room.remainingMs === null ||
+        (room.hongzhong?.hand ?? room.match?.currentHandIndex) !== hand
+      )
+        room.clockAt = null;
     } else if (event === 'room:end') {
       if (room.status !== 'playing') fail('FORBIDDEN', '只能结束进行中的牌局', 403);
       endRoom(room);

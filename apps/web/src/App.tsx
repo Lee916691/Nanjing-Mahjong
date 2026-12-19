@@ -81,6 +81,7 @@ export function App() {
   const [page, setPage] = useState<'home' | 'create' | 'join'>(() =>
     new URLSearchParams(location.search).has('room') ? 'join' : 'home',
   );
+  const [mode, setMode] = useState<'nanjing-open' | 'hongzhong'>('nanjing-open');
   const [customCode, setCustomCode] = useState('');
   const [connected, setConnected] = useState(false);
   const [message, setMessage] = useState('');
@@ -341,8 +342,7 @@ export function App() {
   const finished = room?.status === 'completed' || room?.status === 'ended';
   const playing = (room?.status === 'playing' || !!revealedSeats) && !away;
 
-  const managesBots =
-    room?.ruleSetId === 'nanjing-open' && room.status === 'waiting' && room.self === room.host;
+  const managesBots = !duo && room?.status === 'waiting' && room.self === room.host;
   const seatsNeeded = room?.players.filter((player) => !player?.connected || !player.ready).length;
   useEffect(() => {
     const viewport = pageRoot.current?.closest('.app-viewport--touch');
@@ -390,8 +390,8 @@ export function App() {
       {(!playing || duo) && (
         <header className="header">
           <div className="brand">
-            <span className="brand-mark">南</span>
-            <span>南京麻将</span>
+            <span className="brand-mark">{room?.ruleSetId === 'hongzhong' ? '中' : '南'}</span>
+            <span>{room?.ruleSetId === 'hongzhong' ? '红中麻将' : '南京麻将'}</span>
           </div>
           <span className={connected ? 'connection online' : 'connection'}>
             {away
@@ -475,11 +475,30 @@ export function App() {
                   e.preventDefault();
                   command(page === 'join' ? 'room:join' : 'room:create', {
                     name,
+                    ...(page === 'create' && mode === 'hongzhong' ? { ruleSetId: mode } : {}),
                     roomId: (page === 'join' ? roomId.trim() : customCode.trim()) || undefined,
                   });
                 }}
               >
                 <h1>{page === 'join' ? '加入房间' : '创建房间'}</h1>
+                {page === 'create' && (
+                  <div className="room-mode-picker" role="group" aria-label="玩法模式">
+                    <button
+                      type="button"
+                      aria-pressed={mode === 'nanjing-open'}
+                      onClick={() => setMode('nanjing-open')}
+                    >
+                      南京麻将
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={mode === 'hongzhong'}
+                      onClick={() => setMode('hongzhong')}
+                    >
+                      红中麻将
+                    </button>
+                  </div>
+                )}
                 <label htmlFor="name">你的昵称</label>
                 <input
                   id="name"
@@ -861,7 +880,13 @@ export function App() {
           </section>
         </div>
       )}
-      {room && <footer>南京麻将 · 敞开头好友局</footer>}
+      {room && (
+        <footer>
+          {room.ruleSetId === 'hongzhong'
+            ? '红中麻将 · 10 分底 · 16 把'
+            : '南京麻将 · 敞开头好友局'}
+        </footer>
+      )}
     </main>
   );
 }

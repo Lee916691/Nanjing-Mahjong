@@ -8,7 +8,7 @@
 > These fields are implemented. Mode-incompatible archives return ROOM_MODE_ARCHIVE_INCOMPATIBLE
 > (HTTP 503, or a final error frame on an already-open stream). Invalid create modes return BAD_REQUEST.
 
-As of 2026-12-13, both transports accept only the default or explicit `nanjing-open` on creation. The suspended `nanjing-open-duo` mode returns `BAD_REQUEST` before any room or receipt is created.
+Both transports accept `nanjing-open` (the default) or `hongzhong` on creation. The suspended `nanjing-open-duo` mode returns `BAD_REQUEST` before any room or receipt is created.
 
 ## Identity
 
@@ -30,11 +30,13 @@ Retry an unacknowledged command with the same commandId. A committed receipt is 
 
 room:state is a complete per-player RoomView. Only the recipient gets hand and action choices. Tile walls, hidden hands, listening sets, private response queues, session identifiers and internal results never cross the boundary.
 
-When a hand exists, `RoomView.remainingFlowers` is the number of physical flower tiles still in its wall, including the dragons. Only the count is public, never the wall contents or order. Clients omit the label for older views without the field; zero is a known count.
+In a `hongzhong` room, `hand` and `effectiveTurn` track the same hand number from 1 to 16. The view omits `remainingFlowers`. After a scored draw of bonus tiles, `scores[].codes` contains the ordered public faces (`family`, `label`) and a `hit` flag for each. The calculation terms include the six-miss adjustment when it applies.
+
+When a Nanjing hand exists, `RoomView.remainingFlowers` is the number of physical flower tiles still in its wall, including the dragons. Only the count is public, never the wall contents or order. Clients omit the label for older views without the field; zero is a known count.
 
 During the discard phase, an optional `PlayerGameView.hasDrawnTile: true` indicates that an opponent has a newly drawn ordinary tile, including after a replacement draw. The flag is absent after initial dealing, after a claim without a draw, and outside the discard phase. It separates one card back in the UI. The tile identifier remains private in `drawnTileId`. Clients treat a missing flag as a single regular row of backs.
 
-The shared table event `special-rule-confirmed` can carry `rule: 'three-pure'` in both room modes. The server emits it when the third same-category meld is confirmed and publishes only the event identifiers, hand, rule, and seat. See the [table feedback design](table-feedback-design.md#5-数据流兼容和错误处理).
+The shared table event `special-rule-confirmed` can carry `rule: 'three-pure'` in Nanjing rooms. The server emits it when the third same-category meld is confirmed and publishes only the event identifiers, hand, rule, and seat. See the [table feedback design](table-feedback-design.md#5-数据流兼容和错误处理).
 
 Action tokens bind room, hand/action epoch, recipient seat and exact intent. An epoch is retained while collecting independent reaction choices. Players with only pass available are handled internally. Once all decisions are collected, the engine receives them in its required order and resolves priorities.
 
@@ -47,6 +49,8 @@ room:left clears the current view. session:replaced stops the old browser connec
 Common errors: BAD_REQUEST, ROOM_NOT_FOUND, ROOM_FULL, FORBIDDEN, NOT_READY, STALE_ACTION, PAUSED, RATE_LIMIT, OPERATION_FAILED. Clients display a message and do not apply speculative game state.
 
 ## 四人房人机命令
+
+红中房新增、补齐人机可省略 `botVersion` 或传 `1.0.0`，房主的 `botOptions` 和新席位显示「红中雨雀1.0.0」。南京房默认 `2.0`。两种房间均拒绝跨玩法指定版本。
 
 Socket.IO 与 Cloud `POST /api/command` 使用相同事件和参数。命令须携带现有的 `roomId` 及 `commandId`。`room:add-bot` 接收整数 `seat`（0～3）及可选 `botVersion`，`room:remove-bot` 只接收 `seat`，`room:fill-bots` 接收可选 `botVersion`。省略版本时选择当前默认公开策略。命令回执、重复命令指纹、刷新及公开房间版本沿用既有合同。非房主返回 `FORBIDDEN`，非法参数或策略返回 `BAD_REQUEST`，不支持人机管理的房型或阶段返回 `INVALID_STATE`，已满或席位不匹配使用 `ROOM_FULL` 或 `SEAT_UNAVAILABLE`。
 

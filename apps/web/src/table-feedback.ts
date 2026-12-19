@@ -85,7 +85,12 @@ export function soundForEvent(
       )
         return 'package';
       if (event.summary === '抢补杠胡') return 'rob-bu-gang';
-      if (event.summary !== '自摸胡') return 'hu';
+      if (event.summary === '杠上开花') return 'gang-kai';
+      if (event.summary !== '自摸胡')
+        return event.fromSeat === null &&
+          ['天胡', '四红中', '硬七对', '七对', '海底捞月'].includes(event.summary)
+          ? 'self-draw'
+          : 'hu';
       if (reasons.includes('hua-kai')) return 'hua-kai';
       if (reasons.includes('gang-kai')) return 'gang-kai';
       return 'self-draw';

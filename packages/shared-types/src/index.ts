@@ -2,7 +2,7 @@ export interface HealthResponse {
   status: 'ok';
 }
 
-export type RoomRuleSetId = 'nanjing-open' | 'nanjing-open-duo';
+export type RoomRuleSetId = 'nanjing-open' | 'nanjing-open-duo' | 'hongzhong';
 
 export interface TileView {
   id: string;
@@ -38,6 +38,7 @@ export interface PlayerGameView {
   rack?: PublicTableTile;
 }
 export interface ScoreLine {
+  codes?: (PublicTableTile & { hit: boolean })[];
   responsibility?: { trigger: number; payer: number };
   winningHand?: {
     concealed: TileView[];

@@ -1,6 +1,18 @@
 import { createHmac, randomBytes, randomInt } from 'node:crypto';
 import { metric, stagingMetrics } from './staging-metrics.js';
 import {
+  dealHong,
+  hongDeck,
+  hongOffers,
+  isHongCodeHit,
+  hongActions,
+  hongBotAction,
+  decideHongYuque,
+  hongYuque,
+  hongRules,
+  playHong,
+  resolveHong,
+  forcedHongWin,
   applyAction,
   decideDiscardTurn,
   defaultRoomBotVersion,
@@ -34,10 +46,14 @@ import type {
   MatchState,
   Tile,
   OrdinaryTileFace,
-  RuleSetId,
+  HongGame,
+  HongTile,
+  HongEvent,
+  HongScore,
   ScoreTransfer,
 } from '@nanjing-mahjong/game-core';
 import type {
+  RoomRuleSetId,
   RoomView,
   ActionChoice,
   ScoreLine,
@@ -68,16 +84,20 @@ export const isHuman = (member: Member | null): member is HumanMember =>
 export const HAND_REVIEW_MS = 15_000;
 export const ROOM_IDLE_MS = 30 * 60 * 1000;
 const currentRules = 'V1.0.17';
-const rulesFor = (id: RuleSetId) => (id === 'nanjing-open-duo' ? 'V1.0.16' : currentRules);
+const rulesFor = (id: RoomRuleSetId) =>
+  id === 'hongzhong' ? 'HZ1' : id === 'nanjing-open-duo' ? 'V1.0.16' : currentRules;
+const roomConfig = (id: RoomRuleSetId) => (id === 'hongzhong' ? hongRules : getRuleSet(id));
 export interface SavedRoom {
   format: 1 | 2;
-  ruleSetId?: RuleSetId;
+  ruleSetId?: RoomRuleSetId;
   /** Legacy archive marker. Cleared on restore when the owner seat exists. */
   practice?: true;
   practiceTurnAt?: number;
   botPengPlans?: Record<string, RoomBotPengPlan>;
   lastActivity?: number;
+  hongzhong?: HongGame;
   rules:
+    | 'HZ1'
     | 'V1.0.8'
     | 'V1.0.9'
     | 'V1.0.10'
@@ -106,7 +126,7 @@ export interface SavedRoom {
 export const newRoom = (
   session: string,
   name: string,
-  ruleSetId: RuleSetId = 'nanjing-open',
+  ruleSetId: RoomRuleSetId = 'nanjing-open',
 ): SavedRoom => ({
   format: 2,
   ruleSetId,
@@ -115,7 +135,7 @@ export const newRoom = (
   host: 0,
   members: [
     { session, name, ready: false, joined: Date.now() },
-    ...Array.from({ length: getRuleSet(ruleSetId).playerCount - 1 }, () => null),
+    ...Array.from({ length: roomConfig(ruleSetId).playerCount - 1 }, () => null),
   ],
   status: 'waiting',
   revision: 1,
@@ -132,6 +152,10 @@ export const newRoom = (
 const practiceBotSession = (seat: number) => `practice-bot-${seat}`;
 // Pin unversioned practice slots to the strategy used by the previous restore path.
 const legacyPracticeBotVersion = '1.0.1';
+// HZ1 initially used the Nanjing room tag for its simple adjacency policy.
+const legacyHongBotVersion = '2.0';
+const currentBotVersion = (id: RoomRuleSetId) =>
+  id === 'hongzhong' ? hongYuque.version : defaultRoomBotVersion;
 const botAt = (room: SavedRoom, seat: number) => {
   const version = room.members[seat]?.botVersion;
   return version === undefined ? undefined : getRoomBot(version);
@@ -151,7 +175,7 @@ export function validBotFields(value: Record<string, unknown>, event?: RoomEvent
     (!Object.hasOwn(value, 'botVersion') ||
       ((event === 'room:add-bot' || event === 'room:fill-bots') &&
         typeof value.botVersion === 'string' &&
-        !!getRoomBot(value.botVersion)))
+        (value.botVersion === hongYuque.version || !!getRoomBot(value.botVersion))))
   );
 }
 
@@ -164,7 +188,7 @@ export function manageRoomBots(
 ): { code: string; message: string } | undefined {
   if (actor !== room.host || !isHuman(room.members[actor] ?? null))
     return { code: 'FORBIDDEN', message: '只有房主可以管理人机' };
-  if (roomRuleSet(room) !== 'nanjing-open' || room.status !== 'waiting')
+  if (roomRuleSet(room) === 'nanjing-open-duo' || room.status !== 'waiting')
     return { code: 'INVALID_STATE', message: '只能在四人好友房开局前管理人机' };
   const { seat } = command;
   if (event !== 'room:fill-bots' && !isSeat(seat))
@@ -174,8 +198,8 @@ export function manageRoomBots(
       return { code: 'SEAT_UNAVAILABLE', message: '该座位没有人机' };
     room.members[seat!] = null;
   } else {
-    const botVersion = command.botVersion ?? defaultRoomBotVersion;
-    if (botVersion !== defaultRoomBotVersion)
+    const botVersion = currentBotVersion(roomRuleSet(room));
+    if (command.botVersion !== undefined && command.botVersion !== botVersion)
       return { code: 'BAD_REQUEST', message: '该人机版本未开放' };
     if (event === 'room:add-bot') {
       if (room.members[seat!] !== null)
@@ -185,7 +209,7 @@ export function manageRoomBots(
       if (room.members.every(Boolean)) return { code: 'ROOM_FULL', message: '房间已满' };
       room.members = room.members.map((member) => member ?? { botVersion });
     }
-    room.ruleSetId = 'nanjing-open';
+    room.ruleSetId ??= 'nanjing-open';
     room.format = 2;
   }
   startWhenReady(room, online);
@@ -201,9 +225,18 @@ export function leaveRoomSeat(room: SavedRoom, seat: number): boolean {
   return remaining.length === 0 && hasRoomBots(room);
 }
 
+function upgradeWaitingHongBots(room: SavedRoom): void {
+  if (room.ruleSetId !== 'hongzhong' || room.status !== 'waiting') return;
+  room.members = room.members.map((member) =>
+    member?.botVersion === legacyHongBotVersion ? { botVersion: hongYuque.version } : member,
+  );
+}
+
 export function rematch(room: SavedRoom): void {
   room.status = 'waiting';
+  upgradeWaitingHongBots(room);
   room.match = undefined;
+  delete room.hongzhong;
   room.reactions = {};
   room.scores = [];
   room.tableEvents = [];
@@ -238,14 +271,14 @@ export class RoomModeArchiveError extends Error {
   }
 }
 
-function roomRuleSet(room: SavedRoom): RuleSetId {
+function roomRuleSet(room: SavedRoom): RoomRuleSetId {
   const id = room.ruleSetId ?? (room.format === 1 ? 'nanjing-open' : undefined);
-  if (!isRuleSetId(id)) throw new RoomModeArchiveError();
+  if (id !== 'hongzhong' && !isRuleSetId(id)) throw new RoomModeArchiveError();
   return id;
 }
 
-function validateRoomMode(room: SavedRoom, id: RuleSetId): void {
-  const count = getRuleSet(id).playerCount;
+function validateRoomMode(room: SavedRoom, id: RoomRuleSetId): void {
+  const count = roomConfig(id).playerCount;
   const validIndex = (value: unknown): value is number =>
     Number.isInteger(value) && Number(value) >= 0 && Number(value) < count;
   if (
@@ -289,11 +322,13 @@ function validateRoomMode(room: SavedRoom, id: RuleSetId): void {
       if (!isRecord(member)) return true;
       if (Object.hasOwn(member, 'botVersion'))
         return (
-          id !== 'nanjing-open' ||
+          id === 'nanjing-open-duo' ||
           room.format !== 2 ||
           !hasOnlyKeys(member, ['botVersion']) ||
           typeof member.botVersion !== 'string' ||
-          !getRoomBot(member.botVersion)
+          (id === 'hongzhong'
+            ? member.botVersion !== hongYuque.version && member.botVersion !== legacyHongBotVersion
+            : !getRoomBot(member.botVersion))
         );
       return (
         typeof member.session !== 'string' ||
@@ -330,6 +365,12 @@ function validateRoomMode(room: SavedRoom, id: RuleSetId): void {
         ))
   )
     throw new RoomModeArchiveError();
+  if (id === 'hongzhong') {
+    if (room.rules !== 'HZ1' || room.match || room.botPengPlans || !validHongRoom(room))
+      throw new RoomModeArchiveError();
+    return;
+  }
+  if (room.hongzhong) throw new RoomModeArchiveError();
   if (room.match) {
     const match = room.match;
     const hand = match.currentHand;
@@ -337,7 +378,7 @@ function validateRoomMode(room: SavedRoom, id: RuleSetId): void {
       !hand ||
       match.ruleSetId !== id ||
       hand.ruleSetId !== id ||
-      match.totalEffectiveDealerTurns !== getRuleSet(id).totalEffectiveDealerTurns ||
+      match.totalEffectiveDealerTurns !== roomConfig(id).totalEffectiveDealerTurns ||
       !Number.isInteger(match.effectiveDealerTurn) ||
       match.effectiveDealerTurn < 1 ||
       match.effectiveDealerTurn > match.totalEffectiveDealerTurns ||
@@ -781,13 +822,14 @@ function restoreTableEvents(room: Record<string, unknown>, playerCount = 4): voi
 export function restoreRoomRules<T extends SavedRoom>(room: T): T {
   const ruleSetId = roomRuleSet(room);
   validateRoomMode(room, ruleSetId);
+  upgradeWaitingHongBots(room);
   if (room.practice) {
     room.members = room.members.map((member, seat) =>
       seat > 0 && isHuman(member) ? { botVersion: legacyPracticeBotVersion } : member,
     );
     if (room.members[0]) delete room.practice;
   }
-  restoreTableEvents(room as unknown as Record<string, unknown>, getRuleSet(ruleSetId).playerCount);
+  restoreTableEvents(room as unknown as Record<string, unknown>, roomConfig(ruleSetId).playerCount);
   room.ruleSetId = ruleSetId;
   if (room.rules !== 'V1.0.8' && room.rules !== rulesFor(ruleSetId)) {
     const refresh = ruleSetId === 'nanjing-open' || room.rules !== 'V1.0.15';
@@ -841,7 +883,7 @@ export function appendTableEvents(
       sequence: room.nextTableEventSequence + index,
     }),
   );
-  appended.forEach((event) => validateEventMode(event, getRuleSet(roomRuleSet(room)).playerCount));
+  appended.forEach((event) => validateEventMode(event, roomConfig(roomRuleSet(room)).playerCount));
   room.nextTableEventId += appended.length;
   room.nextTableEventSequence += appended.length;
   if (appended.length) room.tableEventSchemaVersion = 2;
@@ -1163,31 +1205,44 @@ export function startWhenReady(room: SavedRoom, online: ReadonlySet<string>): bo
 export function start(room: SavedRoom): void {
   const ruleSetId = roomRuleSet(room);
   for (const member of room.members) {
-    if (member?.botVersion !== undefined) member.botVersion = defaultRoomBotVersion;
+    if (member?.botVersion !== undefined) member.botVersion = currentBotVersion(ruleSetId);
   }
   room.rules = rulesFor(ruleSetId);
-  room.match = createMatch({
-    ruleSetId,
-    dealerIndex: randomInt(getRuleSet(ruleSetId).playerCount),
-  });
+  if (ruleSetId !== 'hongzhong')
+    room.match = createMatch({
+      ruleSetId,
+      dealerIndex: randomInt(roomConfig(ruleSetId).playerCount),
+    });
   room.status = 'playing';
   room.scores = [];
   room.reactions = {};
   room.remainingMs = null;
   startHand(room);
 }
-function startHand(room: SavedRoom): void {
-  room.nextHandReady = [];
-  delete room.practiceTurnAt;
-  delete room.botPengPlans;
-  if (!room.match) return;
-  // startCurrentHand settles internally; start the hand explicitly so audit snapshots are retained.
-  const ready = room.match;
-  const wall = [...ready.currentHand.wall];
+function shuffle<T>(wall: T[]) {
   for (let i = wall.length - 1; i > 0; i--) {
     const j = randomInt(i + 1);
     [wall[i], wall[j]] = [wall[j]!, wall[i]!];
   }
+  return wall;
+}
+
+function startHand(room: SavedRoom): void {
+  room.nextHandReady = [];
+  delete room.practiceTurnAt;
+  delete room.botPengPlans;
+  if (room.ruleSetId === 'hongzhong') {
+    const dealer = room.hongzhong?.result?.dealer ?? randomInt(4);
+    room.hongzhong = dealHong(shuffle(hongDeck()), dealer, room.hongzhong);
+    appendTableEvents(room, [{ type: 'hand-started', dealer, hand: room.hongzhong.hand }]);
+    room.epoch++;
+    advance(room);
+    return;
+  }
+  if (!room.match) return;
+  // startCurrentHand settles internally; start the hand explicitly so audit snapshots are retained.
+  const ready = room.match;
+  const wall = shuffle([...ready.currentHand.wall]);
   const before = {
     ...ready.currentHand,
     wall,
@@ -1273,6 +1328,10 @@ function settle(room: SavedRoom): void {
   );
 }
 export function apply(room: SavedRoom, action: GameAction): void {
+  if (room.hongzhong) {
+    recordHong(room, playHong(room.hongzhong, action));
+    return;
+  }
   if (!room.match) throw new Error('牌局尚未开始');
   const before = room.match.currentHand;
   const after = applyAction(before, action);
@@ -1284,7 +1343,306 @@ export function apply(room: SavedRoom, action: GameAction): void {
   settle(room);
 }
 
+const hongTiles = new Map(hongDeck().map((t) => [t.id, t]));
+function validHongTile(tile: HongTile) {
+  const original = hongTiles.get(tile?.id);
+  if (!original) return false;
+  return tile.category === 'number'
+    ? original.category === 'number' && original.rank === tile.rank && original.suit === tile.suit
+    : original.category === 'flower' && tile.category === 'flower' && tile.flower === 'red-center';
+}
+
+function validHongWindow(game: HongGame, reactions: SavedRoom['reactions']) {
+  const window = game.window;
+  if (!window) return Object.keys(reactions).length === 0;
+  const { source, tile, offers } = window;
+  if (!validHongTile(tile) || tile.category !== 'number' || !isRecord(offers)) return false;
+  if (source === 'discard') {
+    if (game.drawn || game.players[game.current]!.discards.at(-1)?.id !== tile.id) return false;
+  } else if (source === 'bu-gang') {
+    const player = game.players[game.current]!;
+    if (
+      !player.hand.some((t) => t.id === tile.id) ||
+      !hongActions({ ...game, window: undefined }, game.current).some(
+        (action) =>
+          action.type === 'DECLARE_BU_GANG' && action.meldId === tile.suit + '-' + tile.rank,
+      )
+    )
+      return false;
+  } else return false;
+  const expected = hongOffers(game, tile, source);
+  const seats = Object.keys(expected);
+  return (
+    seats.length > 0 &&
+    hasOnlyKeys(offers, seats) &&
+    seats.every(
+      (seat) =>
+        Array.isArray(offers[Number(seat)]) &&
+        offers[Number(seat)]!.join(',') === expected[Number(seat)]!.join(','),
+    ) &&
+    Object.entries(reactions).every(
+      ([seat, response]) =>
+        seats.includes(seat) && expected[Number(seat)]!.some((r) => r === response),
+    )
+  );
+}
+
+function validHongRoom(room: SavedRoom) {
+  const game = room.hongzhong;
+  if (!game) return room.status === 'waiting';
+  if (
+    room.status === 'waiting' ||
+    !isRecord(room.reactions) ||
+    !Array.isArray(room.scores) ||
+    !['initial', 'wall', 'tail', 'peng'].includes(game.source) ||
+    !isSeat(game.dealer) ||
+    !isSeat(game.current) ||
+    !isPositiveSafeInteger(game.hand) ||
+    game.hand > 16 ||
+    !Array.isArray(game.players) ||
+    game.players.length !== 4 ||
+    !Array.isArray(game.wall) ||
+    !Array.isArray(game.scores) ||
+    game.scores.length !== 4 ||
+    !game.scores.every(Number.isSafeInteger) ||
+    game.scores.reduce((a, b) => a + b, 0) !== 4000
+  )
+    return false;
+  if (
+    game.result &&
+    (!isSeat(game.result.dealer) || !parseSeats(game.result.winners, true) || game.window)
+  )
+    return false;
+  if (room.status === 'completed' && (!game.result || game.hand !== 16)) return false;
+  if (room.status === 'playing' && Boolean(game.result) !== (room.remainingMs !== null))
+    return false;
+  const tiles = [...game.wall];
+  for (const [seat, player] of game.players.entries()) {
+    if (
+      !player ||
+      !Array.isArray(player.hand) ||
+      !Array.isArray(player.discards) ||
+      !Array.isArray(player.melds) ||
+      !Array.isArray(player.passedKongs) ||
+      !player.passedKongs.every(
+        (face) => typeof face === 'string' && /^(wan|tiao|tong)-[1-9]$/.test(face),
+      ) ||
+      !player.discards.every((tile) => tile?.category === 'number') ||
+      typeof player.passedHu !== 'boolean' ||
+      player.melds.length > 4
+    )
+      return false;
+    const hasTurn = seat === game.current && (game.drawn || (!game.window && !game.result));
+    if (player.hand.length + 3 * player.melds.length !== (hasTurn ? 14 : 13)) return false;
+    tiles.push(...player.hand, ...player.discards);
+    for (const meld of player.melds) {
+      if (
+        !Array.isArray(meld?.tiles) ||
+        !['peng', 'ming-gang', 'bu-gang', 'an-gang'].includes(meld.type) ||
+        meld.tiles.length !== (meld.type === 'peng' ? 3 : 4) ||
+        !meld.tiles.every(
+          (tile) =>
+            tile?.category === 'number' &&
+            tile.suit === meld.tiles[0]!.suit &&
+            tile.rank === meld.tiles[0]!.rank,
+        ) ||
+        (meld.type !== 'an-gang' &&
+          (!isSeat(meld.from) ||
+            meld.from === seat ||
+            !meld.tiles.some((tile) => tile.id === meld.claimed)))
+      )
+        return false;
+      tiles.push(...meld.tiles);
+    }
+  }
+  const codes = room.scores
+    .filter((s) => s.hand === game.hand)
+    .reduce((sum, s) => sum + (s.codes?.length ?? 0), 0);
+  if (tiles.length + codes !== 112 || new Set(tiles.map((t) => t?.id)).size !== tiles.length)
+    return false;
+  if (!tiles.every(validHongTile)) return false;
+  if (
+    game.drawn &&
+    (!validHongTile(game.drawn) || game.players[game.current]!.hand.at(-1)?.id !== game.drawn.id)
+  )
+    return false;
+  if (
+    game.lastDiscard &&
+    (!validHongTile(game.lastDiscard) ||
+      !game.players.some((player) => player.discards.at(-1)?.id === game.lastDiscard?.id))
+  )
+    return false;
+  return validHongWindow(game, room.reactions);
+}
+
+function compareHandTiles(a: Tile, b: Tile) {
+  const order = (tile: Tile) => {
+    if (tile.category === 'flower') return 50;
+    if (tile.category === 'wind') return 40 + ['east', 'south', 'west', 'north'].indexOf(tile.wind);
+    return ['wan', 'tiao', 'tong'].indexOf(tile.suit) * 10 + tile.rank;
+  };
+  return order(a) - order(b) || a.id.localeCompare(b.id);
+}
+
+function hongPlayerView(game: HongGame, seat: number, self: boolean) {
+  const player = game.players[seat]!;
+  const drawn = game.current === seat ? game.drawn : undefined;
+  return {
+    handCount: player.hand.length,
+    ...(self
+      ? {
+          hand: player.hand.slice().sort(compareHandTiles).map(tileView),
+          drawnTileId: drawn?.id,
+        }
+      : drawn && game.source !== 'initial' && !game.result && !game.window
+        ? { hasDrawnTile: true as const }
+        : {}),
+    flowers: [],
+    diHu: false,
+    score: game.scores[seat]!,
+    discards: player.discards.map(tileView),
+    melds: player.melds.map((m) => ({
+      kind: m.type,
+      tiles: m.tiles.map(publicTile),
+      ...(m.claimed
+        ? { claimedTileIndex: m.tiles.findIndex((t) => t.id === m.claimed), fromSeat: m.from }
+        : {}),
+    })),
+  };
+}
+
+function hongScoreLine(game: HongGame, event: HongScore): ScoreLine {
+  const { seat, amount, payers, win, codes, reason } = event;
+  const player = game.players[seat]!;
+  const scoredCodes = amount / 10 - 1;
+  const codePoints = Boolean(codes?.length);
+  const hits = codes?.filter(isHongCodeHit).length;
+  return {
+    hand: game.hand,
+    reason,
+    transfers: payers.map((from) => ({ from, to: seat, amount })),
+    ...(codes?.length
+      ? { codes: codes.map((tile) => ({ ...publicTile(tile), hit: isHongCodeHit(tile) })) }
+      : {}),
+    calculation: {
+      ...(win ? { winner: seat } : {}),
+      terms: codePoints
+        ? [
+            { label: '底分', points: 10 },
+            {
+              label: hits === 0 && scoredCodes === 6 ? '六码全空按全码' : '中码 × ' + scoredCodes,
+              points: scoredCodes * 10,
+            },
+          ]
+        : [],
+      factors: [],
+      formula: codePoints
+        ? '10 + ' + scoredCodes + ' × 10 = ' + amount
+        : amount + ' × ' + payers.length + ' = ' + amount * payers.length,
+      perPayment: amount,
+      payments: payers.length,
+      total: amount * payers.length,
+    },
+    ...(win
+      ? {
+          winningHand: {
+            concealed: player.hand
+              .filter((t) => t.id !== win.id)
+              .sort(compareHandTiles)
+              .map(tileView),
+            winningTile: tileView(win),
+            flowers: [],
+            melds: player.melds.map((m) => ({ kind: m.type, tiles: m.tiles.map(tileView) })),
+          },
+        }
+      : {}),
+  };
+}
+
+function recordHong(room: SavedRoom, events: HongEvent[]) {
+  const game = room.hongzhong!;
+  const hand = game.hand;
+  const updates: TableEventInput[] = [];
+  for (const event of events) {
+    if (event.type === 'score') {
+      const score = hongScoreLine(game, event);
+      room.scores.push(score);
+      updates.push({
+        type: 'score-changed',
+        hand,
+        reason: event.win
+          ? game.result?.from === null
+            ? 'self-draw'
+            : game.result?.summary === '抢补杠胡'
+              ? 'rob-bu-gang'
+              : 'discard'
+          : score.reason,
+        changes: scoreChanges([score]),
+      });
+    } else if (event.type === 'tile-drawn') updates.push({ hand, ...event });
+    else updates.push({ hand, ...event, tile: publicTile(event.tile) });
+  }
+  if (game.result) {
+    const { winners: winnerSeats, from: fromSeat, summary } = game.result;
+    if (winnerSeats.length) updates.push({ type: 'hu', hand, winnerSeats, fromSeat, summary });
+    else updates.push({ type: 'draw', hand, summary });
+    updates.push({
+      type: 'hand-settled',
+      hand,
+      result: winnerSeats.length ? 'hu' : 'draw',
+      winnerSeats,
+      summary,
+      changes: scoreChanges(room.scores.filter((s) => s.hand === hand)),
+    });
+    if (hand === hongRules.totalEffectiveDealerTurns) room.status = 'completed';
+    else {
+      room.remainingMs = HAND_REVIEW_MS;
+      room.nextHandReady = room.members.flatMap((member, seat) =>
+        member?.botVersion ? [seat] : [],
+      );
+    }
+    delete room.practiceTurnAt;
+  }
+  appendTableEvents(room, updates);
+}
+
+function advanceHong(room: SavedRoom, game: HongGame, now: number) {
+  const decide = (seat: number) =>
+    room.members[seat]?.botVersion === legacyHongBotVersion
+      ? hongBotAction(game.players[seat]!.hand, hongActions(game, seat))
+      : decideHongYuque(game, seat);
+  while (room.status === 'playing' && !game.result) {
+    if (game.window) {
+      const responders = Object.keys(game.window.offers).map(Number);
+      for (const seat of responders) {
+        if (room.reactions[seat] || !room.members[seat]?.botVersion) continue;
+        const choice = decide(seat);
+        if (choice.type === 'SUBMIT_REACTION') room.reactions[seat] = choice.responseType;
+      }
+      if (responders.some((seat) => !room.reactions[seat])) return;
+      recordHong(room, resolveHong(game, room.reactions));
+      room.reactions = {};
+    } else if (forcedHongWin(game)) {
+      apply(room, { type: 'DECLARE_SELF_DRAW_HU', playerIndex: game.current });
+    } else {
+      if (!room.members[game.current]?.botVersion) return;
+      room.practiceTurnAt ??= now + 900;
+      if (now < room.practiceTurnAt) return;
+      delete room.practiceTurnAt;
+      apply(room, decide(game.current));
+    }
+    room.epoch++;
+  }
+}
+
 export function botTurnDue(room: SavedRoom): number | undefined {
+  if (room.hongzhong)
+    return room.status === 'playing' &&
+      !room.hongzhong.result &&
+      !room.hongzhong.window &&
+      room.members[room.hongzhong.current]?.botVersion
+      ? (room.practiceTurnAt ?? 0)
+      : undefined;
   const game = room.match?.currentHand;
   return room.status === 'playing' &&
     game?.turnStage === 'waiting-for-discard' &&
@@ -1354,6 +1712,7 @@ export function advance(
   now = Date.now(),
   phase: DecisionPhase = 'foreground',
 ): void {
+  if (room.hongzhong) return advanceHong(room, room.hongzhong, now);
   for (let guard = 0; guard < 200; guard++) {
     const match = room.match;
     if (!match || room.status !== 'playing') return;
@@ -1510,7 +1869,13 @@ export function advance(
 }
 export function reviewToken(room: SavedRoom, secret: string): string {
   return createHmac('sha256', secret)
-    .update(room.id + ':' + room.epoch + ':next:' + room.match?.currentHandIndex)
+    .update(
+      room.id +
+        ':' +
+        room.epoch +
+        ':next:' +
+        (room.hongzhong?.hand ?? room.match?.currentHandIndex),
+    )
     .digest('hex');
 }
 export function confirmNextHand(
@@ -1527,17 +1892,20 @@ export function confirmNextHand(
     !isHuman(room.members[seat] ?? null) ||
     room.status !== 'playing' ||
     room.remainingMs === null ||
-    room.match?.currentHandStatus !== 'completed' ||
+    (!room.hongzhong?.result && room.match?.currentHandStatus !== 'completed') ||
     token !== reviewToken(room, secret)
   )
     throw new Error('本局结算已结束，请刷新牌局状态');
   if (paused(room, online)) throw new Error('有玩家掉线，等待重连后再开始');
   room.nextHandReady = [...new Set([...(room.nextHandReady ?? []), seat])];
-  if (room.nextHandReady.length === getRuleSet(roomRuleSet(room)).playerCount) nextHand(room);
+  if (room.nextHandReady.length === roomConfig(roomRuleSet(room)).playerCount) nextHand(room);
 }
 export function nextHand(room: SavedRoom): void {
-  if (!room.match || room.match.currentHandStatus !== 'completed') return;
-  room.match = prepareNextHand(room.match);
+  if (room.status !== 'playing') return;
+  if (!room.hongzhong?.result) {
+    if (!room.match || room.match.currentHandStatus !== 'completed') return;
+    room.match = prepareNextHand(room.match);
+  }
   room.remainingMs = null;
   room.reactions = {};
   startHand(room);
@@ -1548,7 +1916,7 @@ export function choices(
   secret: string,
 ): { view: ActionChoice; action: GameAction }[] {
   const state = room.match?.currentHand;
-  if (room.status !== 'playing' || !state || state.phase !== 'playing') return [];
+  if (room.status !== 'playing') return [];
   const result: { view: ActionChoice; action: GameAction }[] = [];
   const add = (action: GameAction, label: string, kind: string, tileId?: string) => {
     const token = createHmac('sha256', secret)
@@ -1556,6 +1924,40 @@ export function choices(
       .digest('base64url');
     result.push({ action, view: { token, label, kind, ...(tileId ? { tileId } : {}) } });
   };
+  if (room.hongzhong) {
+    if (room.reactions[seat]) return [];
+    for (const action of hongActions(room.hongzhong, seat)) {
+      switch (action.type) {
+        case 'DISCARD_TILE':
+          add(action, '出牌', 'discard', action.tileId);
+          break;
+        case 'DECLARE_AN_GANG':
+          add(action, '暗杠 ' + faceLabel(action.tileFace), 'an-gang');
+          break;
+        case 'DECLARE_BU_GANG': {
+          const meld = room.hongzhong.players[seat]!.melds.find(
+            (m) => m.tiles[0]!.suit + '-' + m.tiles[0]!.rank === action.meldId,
+          )!;
+          add(action, '补杠 ' + tileView(meld.tiles[0]!).label, 'bu-gang');
+          break;
+        }
+        case 'DECLARE_SELF_DRAW_HU':
+          add(action, '自摸胡', 'hu');
+          break;
+        case 'SUBMIT_REACTION':
+          add(
+            action,
+            action.responseType === 'hu' && room.hongzhong.window?.source === 'bu-gang'
+              ? '抢杠胡 ' + tileView(room.hongzhong.window.tile).label
+              : { pass: '过', hu: '胡', peng: '碰', 'ming-gang': '明杠' }[action.responseType],
+            action.responseType,
+          );
+          break;
+      }
+    }
+    return result;
+  }
+  if (!state || state.phase !== 'playing') return [];
   if (state.turnStage === 'waiting-for-reaction') {
     if (!room.reactions[String(seat)]) {
       const availability = state.reactionWindow?.availableReactions.find(
@@ -1609,18 +2011,19 @@ export function view(
   const match = room.match,
     game = match?.currentHand;
   const stopped = paused(room, online);
+  const hong = room.hongzhong;
   const diHuStage = game?.turnStage === 'waiting-for-di-hu-decision';
   return {
     ruleSetId: roomRuleSet(room),
-    totalEffectiveDealerTurns: getRuleSet(roomRuleSet(room)).totalEffectiveDealerTurns,
+    totalEffectiveDealerTurns: roomConfig(roomRuleSet(room)).totalEffectiveDealerTurns,
     id: room.id,
     revision: room.revision,
     self,
     host: room.host,
     status: room.status,
     paused: stopped,
-    ...(room.status === 'waiting' && self === room.host && roomRuleSet(room) === 'nanjing-open'
-      ? { botOptions: roomBotOptions() }
+    ...(room.status === 'waiting' && self === room.host && roomRuleSet(room) !== 'nanjing-open-duo'
+      ? { botOptions: room.ruleSetId === 'hongzhong' ? [{ ...hongYuque }] : roomBotOptions() }
       : {}),
     players: room.members.map((member, seat) => {
       if (!member) return null;
@@ -1635,59 +2038,70 @@ export function view(
         ...(isHuman(member)
           ? { name: member.name, connected: online.has(member.session), ready: member.ready }
           : {
-              name: roomBotName,
+              name: member.botVersion === hongYuque.version ? hongYuque.name : roomBotName,
               botVersion: member.botVersion,
               connected: true,
               ready: true,
             }),
-        handCount: player?.hand.length ?? 0,
-        ...(seat === self
-          ? {
-              hand: [...(player?.hand ?? [])]
-                .sort((a, b) => {
-                  const order = (t: typeof a) =>
-                    t.category === 'wind'
-                      ? 40 + ['east', 'south', 'west', 'north'].indexOf(t.wind)
-                      : ['wan', 'tiao', 'tong'].indexOf(t.suit) * 10 + t.rank;
-                  return order(a) - order(b) || a.id.localeCompare(b.id);
-                })
-                .map(tileView),
-              ...(drawnTileId ? { drawnTileId } : {}),
-            }
-          : drawnTileId &&
-              draw?.source !== 'initial-dealer' &&
-              game?.turnStage === 'waiting-for-discard'
-            ? { hasDrawnTile: true as const }
-            : {}),
-        flowers: player?.flowers.map(publicTile) ?? [],
-        melds:
-          player?.melds.map((m) => ({
-            kind: m.type,
-            tiles: m.tiles.map(publicTile),
-            ...(m.claimedTileId
-              ? { claimedTileIndex: m.tiles.findIndex((tile) => tile.id === m.claimedTileId) }
-              : {}),
-            ...(m.fromPlayerIndex !== undefined ? { fromSeat: m.fromPlayerIndex } : {}),
-          })) ?? [],
-        discards:
-          player?.discardPile.filter((d) => !d.claimedByMeldId).map((d) => tileView(d.tile)) ?? [],
-        diHu: game?.diHuDeclarations?.declarations.some((d) => d.playerIndex === seat) ?? false,
-        score: match?.cumulativeScores[seat] ?? 1000,
-        ...(game?.globalRacks?.[seat]?.active
-          ? { rack: publicTile(game.globalRacks[seat]!.tile) }
-          : {}),
+        ...(hong
+          ? hongPlayerView(hong, seat, seat === self)
+          : {
+              handCount: player?.hand.length ?? 0,
+              ...(seat === self
+                ? {
+                    hand: [...(player?.hand ?? [])].sort(compareHandTiles).map(tileView),
+                    ...(drawnTileId ? { drawnTileId } : {}),
+                  }
+                : drawnTileId &&
+                    draw?.source !== 'initial-dealer' &&
+                    game?.turnStage === 'waiting-for-discard'
+                  ? { hasDrawnTile: true as const }
+                  : {}),
+              flowers: player?.flowers.map(publicTile) ?? [],
+              melds:
+                player?.melds.map((m) => ({
+                  kind: m.type,
+                  tiles: m.tiles.map(publicTile),
+                  ...(m.claimedTileId
+                    ? { claimedTileIndex: m.tiles.findIndex((tile) => tile.id === m.claimedTileId) }
+                    : {}),
+                  ...(m.fromPlayerIndex !== undefined ? { fromSeat: m.fromPlayerIndex } : {}),
+                })) ?? [],
+              discards:
+                player?.discardPile
+                  .filter((d) => !d.claimedByMeldId)
+                  .map((d) => tileView(d.tile)) ?? [],
+              diHu:
+                game?.diHuDeclarations?.declarations.some((d) => d.playerIndex === seat) ?? false,
+              score: match?.cumulativeScores[seat] ?? 1000,
+              ...(game?.globalRacks?.[seat]?.active
+                ? { rack: publicTile(game.globalRacks[seat]!.tile) }
+                : {}),
+            }),
       };
     }),
-    hand: (match?.currentHandIndex ?? 0) + 1,
-    effectiveTurn: match?.effectiveDealerTurn ?? 1,
-    dealer: match?.dealerIndex ?? 0,
-    current:
-      diHuStage || game?.turnStage === 'waiting-for-reaction'
+    hand: hong?.hand ?? (match?.currentHandIndex ?? 0) + 1,
+    effectiveTurn: hong?.hand ?? match?.effectiveDealerTurn ?? 1,
+    dealer: hong?.dealer ?? match?.dealerIndex ?? 0,
+    current: hong
+      ? hong.window || hong.result
+        ? null
+        : hong.current
+      : diHuStage || game?.turnStage === 'waiting-for-reaction'
         ? null
         : (game?.currentPlayerIndex ?? null),
-    remaining: game?.wall.length ?? 0,
+    remaining: hong?.wall.length ?? game?.wall.length ?? 0,
     ...(game && { remainingFlowers: game.wall.filter(isFlowerTile).length }),
-    phase: game?.turnStage ?? 'waiting',
+    phase: hong
+      ? hong.result
+        ? 'ended'
+        : hong.window
+          ? 'waiting-for-reaction'
+          : 'waiting-for-discard'
+      : (game?.turnStage ?? 'waiting'),
+    ...(hong?.window
+      ? { responseWindow: { source: hong.window.source, actorSeat: hong.current } }
+      : {}),
     ...(game?.turnStage === 'waiting-for-reaction' &&
     game.reactionWindow &&
     game.reactionWindow.status !== 'closed'
@@ -1704,7 +2118,15 @@ export function view(
     actions: { choices: stopped ? [] : choices(room, self, secret).map((c) => c.view) },
     scores: room.scores.slice(-100).map(publicScore),
     tableEvents: room.tableEvents.slice(-100).map(publicTableEvent),
-    result: game?.result ? (game.result.type === 'draw' ? '流局' : '本局结算') : null,
+    result: hong?.result
+      ? hong.result.winners.length
+        ? '本局结算'
+        : '流局'
+      : game?.result
+        ? game.result.type === 'draw'
+          ? '流局'
+          : '本局结算'
+        : null,
     ...(room.status === 'playing' && room.remainingMs !== null
       ? {
           nextHandReady: [...(room.nextHandReady ?? [])],
@@ -1712,6 +2134,7 @@ export function view(
         }
       : {}),
     nextHandSeconds: room.remainingMs === null ? null : Math.ceil(room.remainingMs / 1000),
+    ...(hong?.lastDiscard ? { lastDiscard: tileView(hong.lastDiscard) } : {}),
     ...(game?.lastDiscard ? { lastDiscard: tileView(game.lastDiscard.tile) } : {}),
   };
 }

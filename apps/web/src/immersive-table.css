@@ -397,6 +397,19 @@
     font-size: 22px;
     color: #fff5dd;
   }
+  .seat-name[data-versioned-bot] strong {
+    width: 4.15em;
+    white-space: normal;
+    font-size: 17px;
+    line-height: 1.08;
+  }
+  .seat-name[data-versioned-bot] .bot-mark {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border-radius: 50%;
+    background: #12372f;
+  }
   .player-identity b small {
     display: none;
   }

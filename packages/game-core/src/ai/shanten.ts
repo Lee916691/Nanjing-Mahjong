@@ -46,6 +46,7 @@ export function suitDistances(
   fixed: readonly number[],
   maxMelds: number,
   sequencesAllowed = true,
+  faceCapacity = 4,
 ) {
   const memo = new Map<number, Distance>();
   function visit(
@@ -61,7 +62,7 @@ export function suitDistances(
     const cached = memo.get(key);
     if (cached) return cached;
     const best = { ...impossible };
-    const capacity = 4 - fixed[rank]! - due;
+    const capacity = faceCapacity - fixed[rank]! - due;
     const canStartSequence = sequencesAllowed && counts.length === 9 && rank <= 6;
     for (let head = 0; head <= pair; head++) {
       for (let pung = 0; pung <= Math.min(1, melds); pung++) {
@@ -86,6 +87,24 @@ export function suitDistances(
   return Array.from({ length: (maxMelds + 1) * 2 }, (_, slot) =>
     visit(0, Math.floor(slot / 2), slot % 2, 0, 0),
   );
+}
+
+// Slots 2*m+p encode m melds and p heads. Allow exactly one head across the groups.
+export function combineSuitDistances(combined: Distance[], profile: Distance[], start: number) {
+  const next = Array.from({ length: profile.length }, () => ({ ...impossible }));
+  for (let a = 0; a < combined.length; a++) {
+    for (let b = 0; a + b < next.length; b++) {
+      if ((a & b & 1) !== 0) continue;
+      const left = combined[a]!,
+        right = profile[b]!;
+      consider(
+        next[a + b]!,
+        left.missing + right.missing,
+        left.improving | (right.improving << start),
+      );
+    }
+  }
+  return next;
 }
 
 // Profiles contain only mathematical face counts and capacity constraints.
@@ -122,21 +141,7 @@ export function createHandEvaluator(melds: readonly Meld[], reuseProfiles = true
         if (cache.size >= 16000) cache.clear();
         cache.set(key, profile);
       }
-      // Slots 2*m+p encode m melds and p heads. Allow exactly one head across the groups.
-      const next = Array.from({ length: profile.length }, () => ({ ...impossible }));
-      for (let a = 0; a < combined.length; a++) {
-        for (let b = 0; a + b < next.length; b++) {
-          if ((a & b & 1) !== 0) continue;
-          const left = combined[a]!,
-            right = profile[b]!;
-          consider(
-            next[a + b]!,
-            left.missing + right.missing,
-            left.improving | (right.improving << start),
-          );
-        }
-      }
-      combined = next;
+      combined = combineSuitDistances(combined, profile, start);
     }
     const standardTarget = combined[2 * needed + 1]!;
     const standard = standardTarget.missing - 1;

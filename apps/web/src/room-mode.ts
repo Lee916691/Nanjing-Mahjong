@@ -7,7 +7,11 @@ export function seatName(player: PlayerGameView | null | undefined, fallback = '
 
 export function isSupportedRoomMode(room: RoomView): boolean {
   const count =
-    room.ruleSetId === 'nanjing-open-duo' ? 2 : room.ruleSetId === 'nanjing-open' ? 4 : 0;
+    room.ruleSetId === 'nanjing-open-duo'
+      ? 2
+      : room.ruleSetId === 'nanjing-open' || room.ruleSetId === 'hongzhong'
+        ? 4
+        : 0;
   const index = (value: unknown) =>
     Number.isInteger(value) && Number(value) >= 0 && Number(value) < count;
   return (
@@ -35,5 +39,6 @@ export function relativeSeat(room: RoomView, seat: number): number {
 }
 
 export function roomModeName(room: RoomView): string {
+  if (room.ruleSetId === 'hongzhong') return '红中麻将';
   return room.ruleSetId === 'nanjing-open-duo' ? '双人敞开头' : '四人敞开头';
 }

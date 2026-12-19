@@ -196,6 +196,25 @@
   margin-top: 10px;
 }
 
+.room-mode-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.entry-card .room-mode-picker button {
+  transition: none;
+  margin: 0;
+  min-height: 44px;
+  padding: 8px;
+}
+.entry-card .room-mode-picker button[aria-pressed='true'] {
+  background: var(--lobby-gold);
+  border-color: #fff0cf;
+  color: #173928;
+  font-weight: 700;
+}
+
 .jinling-lobby :is(button, input, select):focus-visible {
   outline: 2px solid #ffdc8e;
   outline-offset: 3px;

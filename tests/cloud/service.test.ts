@@ -580,6 +580,45 @@ describe('Sites D1 room service', () => {
     ).toBe('INVALID_STATE');
   });
 
+  it('creates and resumes a four-seat hongzhong room with private actions', async () => {
+    const { env } = setup();
+    const owner = await client(env);
+    const created = await command(env, owner, 'room:create', {
+      name: '庄',
+      ruleSetId: 'hongzhong',
+    });
+    const roomId = created.body.state!.id;
+    expect(created.body.state!.ruleSetId).toBe('hongzhong');
+    expect(created.body.state!.botOptions).toEqual([{ name: '红中雨雀1.0.0', version: '1.0.0' }]);
+    const wrongVersion = await command(env, owner, 'room:fill-bots', { roomId, botVersion: '2.0' });
+    expect(wrongVersion.body.ack.error?.code).toBe('BAD_REQUEST');
+    const added = await command(env, owner, 'room:add-bot', {
+      roomId,
+      seat: 1,
+      botVersion: '1.0.0',
+    });
+    expect(added.body.state?.players[1]).toMatchObject({
+      name: '红中雨雀1.0.0',
+      botVersion: '1.0.0',
+    });
+    await command(env, owner, 'room:fill-bots', { roomId });
+    const started = await command(env, owner, 'room:ready', { roomId, ready: true });
+    expect(started.body.state).toMatchObject({
+      status: 'playing',
+      ruleSetId: 'hongzhong',
+      remaining: 59,
+    });
+    expect(started.body.state!.players.slice(1).every((p) => !p?.hand)).toBe(true);
+    const saved = await new CloudStore(env.DB).room(roomId);
+    expect(saved?.room.hongzhong?.players).toHaveLength(4);
+    expect(saved?.room.members.slice(1).every((member) => member?.botVersion === '1.0.0')).toBe(
+      true,
+    );
+    expect(
+      (await command(env, owner, 'game:action', { roomId, token: 'stale' })).body.ack.error?.code,
+    ).toBe('STALE_ACTION');
+  });
+
   it('restores a legacy solo room and continues through review, rematch and cleanup', async () => {
     let now = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => now);
